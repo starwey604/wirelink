@@ -33,7 +33,7 @@ remote write. Reuse of transfer IDs across independent runs is the caller's
 responsibility; `--transfer-id-base` makes that choice explicit.
 
 `cdc` is the historical CLI spelling for an explicit COBS/CRC16 serial echo
-connection. `wirelink_astrial_typed_serial SERIAL_PORT` sends the same public
+connection. `wirelink_typed_serial SERIAL_PORT` sends the same public
 six-joint ArmCommand, with position/velocity/torque/kp/kd/mode, sequence 1 and
 enabled true. It reports local physical TX completion, without a remote ACK.
 These Linux example assemblies require a nonblocking `TIOCSERGETLSR` /

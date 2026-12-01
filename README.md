@@ -49,7 +49,7 @@ wlc/target/release/wlc sdk examples/01_rpc/calculator.wl \
   --node client --name calculator --out-dir build/calculator-sdk
 ```
 
-*(提示：若想在同一个 C 进程内同时运行 `client` 和 `server` 做本地回环测试，将 `--node server` 替换为 `--all-nodes` 即可；在 CMake 工程中可直接使用 `wirelink_wlc_generate(... NODE server)` 或 `ALL_NODES` 自动管理生成与依赖追踪。)*
+*(提示：若想在同一个 C 进程内同时运行 `client` 和 `server` 做本地回环测试，将 `--node server` 替换为 `--all-nodes` 即可；在 CMake 工程中可直接使用 `wirelink_target_schema(app calculator.wl NODE server)` 或 `ALL_NODES` 自动管理生成与依赖追踪。)*
 
 ### 第三步：在下位机实现业务函数，从上位机或 C 客户端调用
 

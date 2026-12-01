@@ -16,7 +16,7 @@ wl_warnings(rpc_validation_workload PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_executable(wirelink_rpc_validation_benchmark micro.cpp)
 target_link_libraries(wirelink_rpc_validation_benchmark PRIVATE rpc_validation_workload benchmark::benchmark)
 target_compile_features(wirelink_rpc_validation_benchmark PRIVATE cxx_std_17)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_test(NAME rpc_validation_smoke COMMAND wirelink_rpc_validation_benchmark
     --benchmark_min_time=0.001s --benchmark_repetitions=1)
   set_tests_properties(rpc_validation_smoke PROPERTIES TIMEOUT 60 LABELS "benchmark;smoke")

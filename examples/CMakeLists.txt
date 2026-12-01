@@ -7,7 +7,7 @@ wl_warnings(wirelink_example_codec PRIVATE -Wall -Wextra -Wpedantic -Werror)
 add_executable(wirelink_bare_metal_loopback bare_metal_loopback.c)
 target_link_libraries(wirelink_bare_metal_loopback PRIVATE wirelink_example_codec wirelink_packet_loopback)
 wl_warnings(wirelink_bare_metal_loopback PRIVATE -Wall -Wextra -Wpedantic -Werror)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_test(NAME wirelink_bare_metal_loopback COMMAND wirelink_bare_metal_loopback)
 endif()
 
@@ -27,7 +27,7 @@ if(_wl_wlc)
   add_subdirectory(04_composed_services)
 endif()
 
-if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+if(_wl_build_tests AND Python3_Interpreter_FOUND)
   add_test(NAME wirelink_tutorial_doc_sources COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tests/tutorials/doc_sources.py")
 endif()

@@ -4,7 +4,7 @@ target_compile_features(wirelink_transport_benchmark PRIVATE cxx_std_20)
 target_include_directories(wirelink_transport_benchmark PRIVATE ${PROJECT_SOURCE_DIR}/examples/common)
 target_link_libraries(wirelink_transport_benchmark PRIVATE wirelink_packet_tool_io wirelink_packet_tool_control)
 wl_warnings(wirelink_transport_benchmark PRIVATE -Wall -Wextra -Wpedantic -Werror)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_executable(wirelink_packet_object_test
     ${PROJECT_SOURCE_DIR}/tests/core/object_client.cpp
     ${PROJECT_SOURCE_DIR}/tests/core/object_peer.c

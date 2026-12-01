@@ -5,11 +5,11 @@ add_executable(wirelink_composed_services main.c)
 target_include_directories(wirelink_composed_services PRIVATE ../common)
 target_link_libraries(wirelink_composed_services PRIVATE composed_protocol Wirelink::packet_loopback)
 wl_warnings(wirelink_composed_services PRIVATE -Wall -Wextra -Wpedantic -Werror)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_test(NAME wirelink_composed_services COMMAND wirelink_composed_services)
 endif()
 
-if(BUILD_TESTING)
+if(_wl_build_tests)
   get_target_property(_compiler composed_protocol WIRELINK_WLC_EXECUTABLE)
   add_test(NAME wirelink_import_dependencies COMMAND "${CMAKE_COMMAND}"
     "-DWIRELINK_SOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DMATCHING_WLC=${_compiler}"

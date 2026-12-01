@@ -3,6 +3,8 @@
 #include <stdlib.h>
 static client_node_t client;
 static server_node_t server;
+_Static_assert(CLIENT_RX_UNIT_SIZE == 64U && SERVER_RX_UNIT_SIZE == 64U, "RX_UNIT_ALIGN");
+_Static_assert(sizeof(client.rx) / CLIENT_RX_UNIT_SIZE == 4U, "RX_SLOTS");
 static unsigned completed;
 wl_err_t client_tx_write(client_node_t *self, const uint8_t *data, size_t length) {
   (void)self;

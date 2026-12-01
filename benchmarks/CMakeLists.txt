@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # The report and parser tests need only Python, independently of native benchmarks.
-if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+if(_wl_build_tests AND Python3_Interpreter_FOUND)
   add_subdirectory(report)
   add_test(NAME benchmark_bench_tests
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py")

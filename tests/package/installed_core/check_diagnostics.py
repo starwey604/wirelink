@@ -19,8 +19,11 @@ with tempfile.TemporaryDirectory(prefix='wirelink-current-negative-') as tempora
     common = '''cmake_minimum_required(VERSION 3.21)
 project(current_negative LANGUAGES C)
 find_package(Wirelink CONFIG REQUIRED)
+add_library(api INTERFACE)
 '''
     cases = [
+        ('unknown_transport', 'wirelink_target_schema(api test.wl TRANSPORT typo)', a.wlc, "unknown TRANSPORT 'typo'"),
+        ('missing_transport', 'wirelink_target_schema(api test.wl TRANSPORT udp)', a.wlc, 'TRANSPORT udp requires Wirelink::udp'),
         ('legacy_profile', 'wirelink_wlc_generate(TARGET probe SCHEMA test.wl PROFILE test.bind.wl)', a.wlc, 'unknown arguments: PROFILE'),
         ('legacy_runtime', 'wirelink_wlc_generate_runtime(TARGET probe)', a.wlc, 'Unknown CMake command'),
         ('missing_compiler', 'wirelink_wlc_generate_codec(TARGET probe SCHEMA test.wl)', str(root / 'absent'), 'does not name a file'),
@@ -38,4 +41,4 @@ find_package(Wirelink CONFIG REQUIRED)
         output = result.stdout + result.stderr
         assert result.returncode and diagnostic in " ".join(output.split()), (name, output)
         assert not list((root / name).rglob('*_runtime.c'))
-print('Removed profile/runtime and mismatched compiler diagnostics PASS')
+print('Generator and transport diagnostics PASS')

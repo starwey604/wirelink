@@ -14,7 +14,7 @@ function(wirelink_add_fuzzer target source)
   target_link_libraries(${target} PRIVATE wirelink_fuzz_core)
   target_compile_options(${target} PRIVATE ${WIRELINK_FUZZ_SANITIZERS} -Wall -Wextra -Wpedantic -Werror)
   target_link_options(${target} PRIVATE ${WIRELINK_FUZZ_SANITIZERS})
-  if(BUILD_TESTING)
+  if(_wl_build_tests)
     add_test(NAME ${target}_smoke COMMAND ${target} -runs=5000 -max_len=4096
       -dict=${CMAKE_CURRENT_SOURCE_DIR}/wirelink.dict)
     set_tests_properties(${target}_smoke PROPERTIES TIMEOUT 30)

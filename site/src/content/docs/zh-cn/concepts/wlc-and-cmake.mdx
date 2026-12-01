@@ -7,13 +7,13 @@ sidebar:
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Wirelink 的模式编译器 **`wlc`**（位于仓库 `wlc/` 目录）负责校验 `.wl` 协议文件，并生成确定性的 C11 节点代码与上位机 Python / C++20 客户端 SDK。
+Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成确定性的 C11 节点代码与上位机 Python / C++20 客户端 SDK。
 
 ---
 
 ## 一、 WLC 常用命令速查
 
-在仓库根目录执行 `cargo build --release --locked --manifest-path wlc/Cargo.toml` 构建后，即可使用 `wlc`：
+在 WLC 仓库执行 `cargo build --release --locked` 构建后，即可使用 `wlc`：
 
 | 命令与常用参数 | 作用说明 |
 | :--- | :--- |
@@ -39,27 +39,16 @@ Wirelink 的模式编译器 **`wlc`**（位于仓库 `wlc/` 目录）负责校�
 
 ## 二、 在 CMake 工程中自动生成与链接
 
-在实际固件或上位机 C++ 工程中，你不需要手动运行 `wlc` 并把生成的 `.c` 拷进源码树。Wirelink 提供了 `wirelink_wlc_generate` CMake 函数，它会在构建时自动：
-- 调用 `wlc` 生成 `.h/.c`；
-- 自动扫描并追踪所有通过 `import` 引入的子 `.wl` 文件（修改任意子文件都会自动触发重新生成）；
-- 根据节点的 `framing`（如 `cobs_crc16` 或 `length16`）自动把所需的底层流分帧模块链接到你的目标上。
+先声明应用目标，再用 `wirelink_target_schema` 把协议和传输链接到该目标。修改主 schema 或任一传递导入的 `.wl` 后，构建会重新生成 C 代码。
 
 <Tabs>
-  <TabItem label="1. 单角色固件目标 (NODE)">
-    在下位机固件或单端程序的 `CMakeLists.txt` 中，使用 `NODE <name>` 指定本端角色：
+  <TabItem label="1. 单角色主机目标 (NODE)">
+    在启用了 C 和 CXX 的主机工程中，使用 `NODE <name>` 指定本端角色：
 
     ```cmake
-    find_package(Wirelink CONFIG REQUIRED)
-
-    wirelink_wlc_generate(
-      TARGET device_protocol
-      SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/app.wl"
-      NODE device
-      # 可选：开启与旧版协议的兼容性检查
-      # PREVIOUS "${CMAKE_CURRENT_SOURCE_DIR}/app_v1.wl"
-    )
-
-    target_link_libraries(my_firmware PRIVATE device_protocol)
+    find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)
+    add_executable(my_device main.c)
+    wirelink_target_schema(my_device app.wl NODE device TRANSPORT udp)
     ```
   </TabItem>
 
@@ -67,13 +56,8 @@ Wirelink 的模式编译器 **`wlc`**（位于仓库 `wlc/` 目录）负责校�
     在单元测试或本地回环程序中，如果同一个可执行文件同时包含 `client` 和 `server`，使用 `ALL_NODES`：
 
     ```cmake
-    wirelink_wlc_generate(
-      TARGET calculator_loopback_proto
-      SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/calculator.wl"
-      ALL_NODES
-    )
-
-    target_link_libraries(calculator_demo PRIVATE calculator_loopback_proto)
+    add_executable(calculator_demo main.c)
+    wirelink_target_schema(calculator_demo calculator.wl ALL_NODES TRANSPORT loopback)
     ```
   </TabItem>
 
@@ -89,9 +73,15 @@ Wirelink 的模式编译器 **`wlc`**（位于仓库 `wlc/` 目录）负责校�
   </TabItem>
 </Tabs>
 
+主机传输 `udp`、`serial`、`usb_bulk`、`loopback` 分别链接 `Wirelink::udp`、`Wirelink::serial`、`Wirelink::usb` 和核心自带的 `Wirelink::packet_loopback`。省略 `TRANSPORT` 时只链接生成库。使用已安装的串口或 USB 组件前，先提供后端目标 `astrial` 或 `astrial_usb`；也可以直接提供对应的 `WirelinkBackend::serial` 或 `WirelinkBackend::usb`。
+
+`TRANSPORT serial` 默认使用 `FRAMING cobs_crc16`；`TRANSPORT usb_bulk` 默认使用 `RX_UNIT_ALIGN 512`（每个 RX 槽的字节数取整到 512 的倍数）。显式设置优先。可以用 `SCHEMA path` 代替位置参数，用 `PREVIOUS old.wl` 校验兼容性，也可以传入 `RX_SLOTS`、`OUTPUT_DIR` 或 `WLC_EXECUTABLE`。
+
+生成库默认名为 `<target>_wirelink_protocol`，可用 `PROTOCOL_TARGET` 改名。默认链接范围为 `PRIVATE`（接口库为 `INTERFACE`）；如果库的公共头文件包含生成头文件，请传 `SCOPE PUBLIC`。
+
 ### CMake 如何选择 WLC 与自动发现依赖
 
-从 Wirelink 根目录配置时，CMake 依次检查 `wlc/target/release`、`wlc/target/debug` 和 `PATH`，选择生成契约为 `1` 的 WLC。若需固定编译器路径，可以显式指定；指定路径无效或契约不匹配时配置会直接报错：
+从 Wirelink 根目录配置时，CMake 先检查仓库内的 `wlc/target/{release,debug}`，再检查同级 WLC 仓库的 `../wlc/target/{release,debug}`，最后检查 `PATH`，选择生成契约为 `1` 的 WLC。若需固定编译器路径，可以显式指定；指定路径无效或契约不匹配时配置会直接报错：
 
 ```sh
 cmake -S . -B build/host -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc
@@ -103,8 +93,9 @@ cmake -S . -B build/host -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc
 | :--- | :---: | :--- |
 | `WIRELINK_BUILD_EXAMPLES` | 顶层 `ON` | 按当前可用依赖自动构建对应示例（依赖缺失时输出清晰状态提示） |
 | `WIRELINK_BUILD_UDP_ADAPTER` | `OFF` | 显式要求构建 `Wirelink::udp`（缺少独立版 Asio 时报错） |
+| `WIRELINK_BUILD_ASTRIAL_ADAPTER` / `WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` | `OFF` | 分别构建主机串口组件 `serial` 和 USB 组件 `usb` |
 | `WIRELINK_BUILD_CPP_BINDINGS` | `OFF` | 构建 C++20 `Session` 绑定（自动启用宿主运行时与 UDP 适配器） |
 | `WIRELINK_BUILD_BENCHMARKS` | `OFF` | 按可用依赖构建性能与体积基准目标 |
 | `WIRELINK_INSTALL` | 顶层 `ON` | 生成安装规则与 `find_package(Wirelink CONFIG)` 包文件 |
 
-如果是 **Zephyr RTOS** 工程，在 `prj.conf` 中开启 `CONFIG_WIRELINK=y`（若使用串口流分帧则同时开启对应的 stream Kconfig 项），即可在应用 `CMakeLists.txt` 中直接使用相同的 `wirelink_wlc_generate` 函数。完整工程模板请参考仓库中的 [`samples/zephyr/`](https://github.com/starwey604/wirelink/tree/main/samples/zephyr)。
+Zephyr 模块会自动加载生成函数。在 `find_package(Zephyr)` 后可直接调用 `wirelink_target_schema(app app.wl NODE device)`。实际适配器由 Kconfig 决定：启用 UART IRQ、DMA 或实验性轮询且未启用 USB Bulk 时，默认使用 COBS/CRC16；启用 USB Bulk 且未启用 UART IRQ 或 DMA 时，默认使用 512 字节 RX 单元粒度。可用 `FRAMING` 和 `RX_UNIT_ALIGN` 覆盖默认值。完整工程见 [Zephyr 示例](https://github.com/starwey604/wirelink/tree/main/samples/zephyr)。

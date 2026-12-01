@@ -17,7 +17,7 @@ Wirelink and WLC use development version **0.0.99**. Generated C uses **codegen 
    wlc sdk examples/01_rpc/calculator.wl --node client --name calculator --out-dir build/sdk
    ```
 
-   No nodes means codec-only output. One node is selected automatically; multiple nodes require `--node` or `--all-nodes` for C generation.
+   No nodes means codec-only output. One node is selected automatically; multiple nodes require `--node` or `--all-nodes` for C generation. To attach the schema to an existing CMake target, use `wirelink_target_schema(app calculator.wl NODE server)`.
 3. Implement `server_on_add()` and the whole-frame synchronous `server_tx_write()` hook, call `server_bind_sync(&server, server_tx_write)`, deliver packets through `wl_node_rx_packet(&server.node, bytes, length)`, and advance `wl_node_step(&server.node, now)`. See the [two-process UDP example](examples/01_rpc/). Notify `wl_node_tx_ready(&server.node)` after a busy sink becomes writable. Use `server_bind` for asynchronous DMA or zero-copy drivers.
 
 Simple RPC calls start their timeout at the next owner step. The `_ex` form accepts explicit time, timeout, callback context, and an optional cancellation handle. Stop the RX producer before closing; step until the node is quiescent before reusing its storage.

@@ -69,8 +69,8 @@ jobs:
           cmake -S tests/package/installed_core -DWIRELINK_CONSUMER_C_ONLY=ON -B c-core-consumer-build -DCMAKE_PREFIX_PATH=${{ github.workspace }}/install
           cmake --build c-core-consumer-build --parallel
           ctest --test-dir c-core-consumer-build --output-on-failure
-  astrial:
-    name: Packet adapters (${{ matrix.os }})
+  serial-usb:
+    name: Serial and USB adapters (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: starwey604/astrial
-          ref: 7ffc5c34327d231e4bbca4fadb2157b8bba5a42d
+          ref: d0f32caefae8a68e52349cbe658b4d0f082010c5
           path: .tools/astrial
       - name: Install libusb (Linux)
         if: runner.os == 'Linux'
@@ -112,6 +112,15 @@ jobs:
         run: |
           cmake --build build --config Release --parallel
           ctest --test-dir build --build-config Release --output-on-failure
+      - name: Consume installed serial and USB components
+        if: runner.os == 'Linux'
+        run: |
+          cmake --install build --config Release --prefix "$GITHUB_WORKSPACE/install"
+          cmake -S tests/package/installed_core -B consumer-build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/install" \
+            -DWIRELINK_TEST_ASTRIAL_SOURCE_DIR="$GITHUB_WORKSPACE/.tools/astrial" -DASTRIAL_IO_URING=OFF
+          cmake --build consumer-build --parallel
+          ctest --test-dir consumer-build --output-on-failure
   sanitizers:
     name: Core, owner and Session (Clang ASan + UBSan)
     runs-on: ubuntu-latest

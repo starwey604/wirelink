@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-wirelink_wlc_generate(TARGET device_protocol SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/device.wl"
-  ALL_NODES)
 add_executable(wirelink_device_service_demo client.c device_service.c calculator_service.c self_test.c)
 target_include_directories(wirelink_device_service_demo PRIVATE ../common)
-target_link_libraries(wirelink_device_service_demo PRIVATE device_protocol Wirelink::packet_loopback)
+wirelink_target_schema(wirelink_device_service_demo device.wl ALL_NODES TRANSPORT loopback)
 wl_warnings(wirelink_device_service_demo PRIVATE -Wall -Wextra -Wpedantic -Werror)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_test(NAME wirelink_device_service_demo COMMAND wirelink_device_service_demo)
 endif()
-if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+if(_wl_build_tests AND Python3_Interpreter_FOUND)
   add_test(NAME wirelink_device_service_extension COMMAND ${Python3_EXECUTABLE}
     "${PROJECT_SOURCE_DIR}/tests/tutorials/device_service_extension.py"
     --source "${PROJECT_SOURCE_DIR}" --wlc "${_wl_wlc}"

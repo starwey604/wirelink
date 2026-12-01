@@ -11,10 +11,10 @@ project(missing_backend LANGUAGES C)
 if(WIRELINK_TEST_CPP)
   enable_language(CXX)
 endif()
-find_package(Wirelink CONFIG REQUIRED COMPONENTS astrial_usb)
+find_package(Wirelink CONFIG REQUIRED COMPONENTS usb)
 """)
 for name, cpp, diagnostic in [
-    ('backend', 'ON', 'Supply astrial_usb or WirelinkBackend::astrial_usb'),
+    ('backend', 'ON', 'Supply astrial_usb or WirelinkBackend::usb'),
     ('cxx', 'OFF', 'requires CXX in project LANGUAGES'),
 ]:
     result = subprocess.run([cmake, '-S', source, '-B', binary + '/' + name,

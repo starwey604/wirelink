@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "roles.h"
 #include <stdlib.h>
+#ifdef EXPECT_USB_RX_UNIT
+_Static_assert(CLIENT_RX_UNIT_SIZE == EXPECT_USB_RX_UNIT, "USB RX slot size");
+#endif
 static unsigned completed;
 wl_err_t client_tx_write(client_node_t *self, const uint8_t *data, size_t length) {
   (void)self; (void)data; (void)length;

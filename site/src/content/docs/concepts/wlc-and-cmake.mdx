@@ -1,8 +1,31 @@
 ---
 title: WLC and CMake Integration
-description: CLI commands and wirelink_wlc_generate CMake integration rules.
+description: Generate a node for an existing CMake target and link its transport.
 sidebar:
   order: 3
 ---
 
-Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/concepts/wlc-and-cmake/).
+For a host program, load the transport component, declare your target, and attach the schema:
+
+```cmake
+find_package(Wirelink CONFIG REQUIRED COMPONENTS serial)
+add_executable(reader main.cpp)
+wirelink_target_schema(reader device.wl NODE reader TRANSPORT serial)
+```
+
+Declare C and CXX as project languages for host adapters. For an installed serial or USB adapter, provide its backend before `find_package`: Wirelink maps `astrial` to `WirelinkBackend::serial` and `astrial_usb` to `WirelinkBackend::usb`, or accepts those backend aliases directly.
+
+| `TRANSPORT` | Host target | Generation default |
+| --- | --- | --- |
+| `udp` | `Wirelink::udp` | Schema settings |
+| `serial` | `Wirelink::serial` | `FRAMING cobs_crc16` |
+| `usb_bulk` | `Wirelink::usb` | `RX_UNIT_ALIGN 512` |
+| `loopback` | `Wirelink::packet_loopback` (core) | Schema settings |
+
+Omit `TRANSPORT` to attach only the generated protocol. Use `ALL_NODES` instead of `NODE reader` for a process that hosts every role. Imported schemas are tracked automatically.
+
+Zephyr loads the helper with the Wirelink module, so an application can call `wirelink_target_schema(app device.wl NODE reader)` after `find_package(Zephyr)`. Kconfig selects the actual adapters. An enabled IRQ, DMA or experimental polling UART defaults to COBS/CRC16 when USB Bulk is off. USB Bulk rounds the size of each RX slot up to a multiple of 512 bytes when IRQ and DMA UART are both off. Explicit `FRAMING` and `RX_UNIT_ALIGN` take precedence.
+
+The helper links `<target>_wirelink_protocol` privately (or with `INTERFACE` scope for an interface library). Set `PROTOCOL_TARGET` to name the library or `SCOPE PUBLIC` to expose it to consumers of a library. Use `SCHEMA path` as an alternative to the positional path; `PREVIOUS`, `OUTPUT_DIR`, `WLC_EXECUTABLE`, `RX_SLOTS` (2, 4, 8), and `RX_UNIT_ALIGN` (1, 64, 512) are passed to generation.
+
+See the [CLI and CMake reference in Simplified Chinese](/wirelink/zh-cn/concepts/wlc-and-cmake/).

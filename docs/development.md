@@ -35,7 +35,7 @@ ctest --test-dir build/core --output-on-failure
 
 默认构建包含核心库、仓库自带的回环示例和主机测试。找到生成契约为 `1` 的 WLC 后，CMake 会加入生成节点的示例和测试，包括 RPC 生命周期与 USB 应用测试。再找到独立版 Asio 头文件后，UDP 教程的发布端、订阅端、客户端与服务端也会出现在命令行和 CLion 的构建目标中。
 
-仅构建纯 C11 核心时，配置 `-DBUILD_TESTING=OFF -DWIRELINK_BUILD_EXAMPLES=OFF`。
+通过 `add_subdirectory` 集成纯 C 核心时，即使父项目开启了 `BUILD_TESTING`，也不会引入 Wirelink 的测试、测试专用平台库或 C++ 编译器。独立构建纯 C11 核心时，配置 `-DBUILD_TESTING=OFF -DWIRELINK_BUILD_EXAMPLES=OFF`。
 
 ### 2. 编译 Rust 编译器 `wlc` 并运行编译器测试
 
@@ -50,7 +50,7 @@ cargo build --release --manifest-path wlc/Cargo.toml
 
 ### 3. 全量生成教程、Host Owner 与 C++/Python SDK 验证
 
-先构建本地 WLC，并安装独立版 Asio 头文件。CMake 依次在 `wlc/target/release`、`wlc/target/debug` 和 `PATH` 中查找契约匹配的编译器。使用其他位置的编译器时可设置 `WIRELINK_WLC_EXECUTABLE`。Asio 放在非标准目录时，将 `WIRELINK_ASIO_INCLUDE_DIR` 指向包含 `asio.hpp` 的目录。
+先构建本地 WLC，并安装独立版 Asio 头文件。CMake 在仓库内的 `wlc/`、同级的 `../wlc/` 中依次检查 `target/release` 与 `target/debug`，最后检查 `PATH`。使用其他位置的编译器时可设置 `WIRELINK_WLC_EXECUTABLE`。Asio 放在非标准目录时，将 `WIRELINK_ASIO_INCLUDE_DIR` 指向包含 `asio.hpp` 的目录。
 
 开启 C++ bindings 会一并构建 host runtime、UDP 适配器和 platform，并启用位置无关代码。开启测试时，host runtime 还会构建 owner-pass 测试。
 
@@ -60,6 +60,8 @@ cmake -S . -B build/all -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/all --parallel
 ctest --test-dir build/all --output-on-failure
 ```
+
+主机串口、USB 分别用原有选项 `WIRELINK_BUILD_ASTRIAL_ADAPTER`、`WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` 构建。安装后使用组件名 `serial`、`usb`，目标为 `Wirelink::serial`、`Wirelink::usb`；适配器的头文件路径不变。使用 `wirelink_target_schema(reader device.wl NODE reader TRANSPORT usb_bulk)` 即可将生成协议和 USB 传输链接到已有目标 `reader`。详见 [WLC 与 CMake 集成](../site/src/content/docs/zh-cn/concepts/wlc-and-cmake.mdx)。
 
 安装 Wirelink 后，构建 `examples/06_bindings` 与 `examples/07_device_sdk`，并运行各自的测试。消费端检查见 [tests/package](../tests/package/)。
 

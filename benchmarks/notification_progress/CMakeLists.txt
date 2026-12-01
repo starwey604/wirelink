@@ -4,7 +4,7 @@ wirelink_wlc_generate(TARGET notification_protocol
 add_executable(wirelink_notification_census census.c)
 target_link_libraries(wirelink_notification_census PRIVATE notification_protocol)
 wl_warnings(wirelink_notification_census PRIVATE -Wall -Wextra -Wpedantic -Werror)
-if(BUILD_TESTING)
+if(_wl_build_tests)
   add_test(NAME notification_census COMMAND wirelink_notification_census)
   set_tests_properties(notification_census PROPERTIES LABELS benchmark)
 endif()
