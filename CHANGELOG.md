@@ -1,5 +1,17 @@
 # Release notes
 
+- Add `wirelink_target_schema()` in `cmake/WirelinkWlc.cmake` to generate
+  schemas, configure framing defaults (`cobs_crc16`, 512-byte align), and link
+  host transports cleanly for both standalone CMake and Zephyr builds.
+- Rename public host transport CMake targets and install components from
+  `Wirelink::astrial` / `Wirelink::astrial_usb` to `Wirelink::serial` /
+  `Wirelink::usb`, and rename `examples/astrial_typed_serial.cpp` to
+  `examples/typed_serial.cpp`.
+- Add Zephyr Devicetree bindings (`wirelink,uart`, `wirelink,usb-bulk`,
+  `wirelink,udp`) with automatic Kconfig mode/driver selection, umbrella header
+  `<wirelink/zephyr.h>` (`WL_ZEPHYR_TRANSPORT_DT_DEFINE`, `wl_zephyr_transport_dt`),
+  and `wl_zephyr_node_run()`. Make Devicetree the single source of truth for USB
+  bulk device descriptors and auto-enable/auto-recover.
 - Zephyr IRQ UART now pipelines TX at FIFO acceptance and batches long RX
   frames by default. Set `wait_for_tx_idle` for physical drain or
   `disable_rx_batching` for per-read wakes. IRQ and DMA transports accept

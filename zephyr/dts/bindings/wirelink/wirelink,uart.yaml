@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink COBS/CRC16 transport on a UART controller
+compatible: "wirelink,uart"
+include: base.yaml
+
+properties:
+  uart:
+    type: phandle
+    required: true
+    description: UART controller used exclusively by this transport.
+  current-speed:
+    type: int
+    default: 0
+    description: Baud rate in bits/s; zero keeps the controller's line configuration.
+  mode:
+    type: string
+    enum: ["auto", "irq", "dma"]
+    default: "auto"
+    description: Auto uses DMA on a UART with dmas when the async adapter is available.
+  rx-fifo-size:
+    type: int
+    default: 2048
+    min: 1
+    description: Size in bytes of the RX staging FIFO.
+  dma-chunk-size:
+    type: int
+    default: 512
+    min: 1
+    description: Size of each of two DMA buffers in bytes, rounded up for alignment.
+  dma-timeout-us:
+    type: int
+    description: Async receive timeout in microseconds; omitted uses the platform default.
+  wait-for-tx-idle:
+    type: boolean
+    description: Wait for physical line idle before completing transmission.
+  disable-rx-batching:
+    type: boolean
+    description: Wake the IRQ owner for each read rather than coalescing notifications.

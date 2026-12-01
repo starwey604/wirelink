@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "fixture.h"
-#include "wirelink/zephyr/node.h"
+#include <wirelink/zephyr.h>
+
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(dt_usb, DT_NODELABEL(wl_usb));
 
 NET_BUF_POOL_FIXED_DEFINE(stale_pool, 1, 0,
     sizeof(struct udc_buf_info) + sizeof(wl_packet_token_t), NULL);
@@ -150,6 +152,23 @@ ZTEST(static_usb_bulk, test_real_class_ownership_and_recovery) {
   c->api->enable(c);
   zassert_equal(wl_zephyr_usb_bulk_rx_fault(&adapter), WL_ZEPHYR_USB_RX_FAULT_NONE);
   zassert_ok(wl_zephyr_usb_bulk_service(&adapter));
+  out = take_queued(0x02U); zassert_not_null(out);
+
+  /* A DT-configured owner requests recovery once, even across service
+   * passes before the host acknowledges SET_CONFIGURATION. */
+  adapter.config.auto_recover = dt_usb.config.auto_recover;
+  net_buf_add(out, 2048U);
+  zassert_ok(c->api->request(c, out, 0));
+  zassert_ok(wl_node_step(&node, 0));
+  zassert_ok(wl_node_step(&node, 0));
+  zassert_equal(enable_calls, 2U);
+  wl_zephyr_usb_bulk_get_stats(&adapter, &st);
+  zassert_equal(st.recoveries, 1U);
+  wl_zephyr_usb_bulk_reset_stats(&adapter);
+  wl_zephyr_usb_bulk_get_stats(&adapter, &st);
+  zassert_equal(st.recoveries, 0U);
+  c->api->enable(c);
+  zassert_ok(wl_node_step(&node, 0));
   out = take_queued(0x02U); zassert_not_null(out);
 
   /* stop is asynchronous: preserve both claims until cancellation returns. */
@@ -493,6 +512,20 @@ ZTEST(static_usb_bulk, test_standalone_early_enable_and_node_poll) {
   zassert_ok(wl_node_close(&poll_node, 0));
   zassert_true(wl_node_quiescent(&poll_node));
   zassert_equal(wl_zephyr_usb_bulk_wait(&adapter, K_NO_WAIT), WL_ERR_CANCELLED);
+  /* Binding the DT transport requests connection; close owns its matching
+   * disable even if the host has not configured the class yet. */
+  zassert_false(device_ctx->status.enabled);
+  use_real_controller = false;
+  enable_result = -EIO;
+  ++layout.instance;
+  zassert_equal(wl_node_bind_transport(&poll_node, &layout, wl_zephyr_transport_dt(dt_usb)), WL_ERR_IO);
+  enable_result = 0;
+  use_real_controller = true;
+  ++layout.instance;
+  zassert_ok(wl_node_bind_transport(&poll_node, &layout, wl_zephyr_transport_dt(dt_usb)));
+  zassert_true(device_ctx->status.enabled);
+  zassert_ok(wl_zephyr_node_close(&poll_node, 1000U));
+  zassert_false(device_ctx->status.enabled);
   use_real_controller = false;
 }
 

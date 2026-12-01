@@ -3,3 +3,5 @@ name: wirelink
 build:
   cmake: zephyr
   kconfig: zephyr/Kconfig
+  settings:
+    dts_root: zephyr

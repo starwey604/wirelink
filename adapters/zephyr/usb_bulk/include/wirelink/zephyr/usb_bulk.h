@@ -44,6 +44,8 @@ typedef struct wl_zephyr_usb_bulk_config {
   /* Optional thread/ISR-safe cycle counter used only for instrumentation. */
   void *cycle_counter_user_data;
   wl_zephyr_usb_bulk_cycle_count_fn cycle_counter;
+  bool auto_enable;  /* Enable the standalone device on bind; disable on close. */
+  bool auto_recover; /* Request re-enumeration on a latched RX fault in node service. */
 } wl_zephyr_usb_bulk_config_t;
 
 typedef struct wl_zephyr_usb_bulk_stats {
@@ -64,6 +66,7 @@ typedef struct wl_zephyr_usb_bulk_stats {
   uint32_t active_service_cycles;
   uint32_t active_service_max_cycles;
   uint32_t errors;
+  uint32_t recoveries; /* Accepted automatic re-enumeration requests. */
   bool enabled;
   bool rx_active;
   bool tx_active;
@@ -110,6 +113,7 @@ typedef struct wl_zephyr_usb_bulk {
   atomic_t active_service_cycles;
   atomic_t active_service_max_cycles;
   atomic_t errors;
+  atomic_t recoveries;
   atomic_t rx_fault;
   atomic_t last_rx_fault;
 } wl_zephyr_usb_bulk_t;
@@ -125,10 +129,13 @@ void wl_zephyr_usb_bulk_notify(void *);
 wl_err_t wl_zephyr_usb_bulk_wait(wl_zephyr_usb_bulk_t *, k_timeout_t);
 
 #if defined(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE)
-/* Standalone device on zephyr_udc0. Enable/disable from thread context.
+/* Standalone device configured by wirelink,usb-bulk. Enable/disable from thread context.
  * On VBUS-aware controllers, connection follows VBUS presence. */
 wl_err_t wl_zephyr_usb_bulk_device_enable(void);
 wl_err_t wl_zephyr_usb_bulk_device_disable(void);
+#else
+static inline wl_err_t wl_zephyr_usb_bulk_device_enable(void) { return WL_ERR_NOT_SUPPORTED; }
+static inline wl_err_t wl_zephyr_usb_bulk_device_disable(void) { return WL_ERR_NOT_SUPPORTED; }
 #endif
 /* stop is owner/thread only. It stops port admission and disables USBD, but
  * buffers remain leased until real cancellation/completion callbacks arrive.

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/WirelinkWlc.cmake")
 zephyr_library_named(wirelink)
 set(_wl ${ZEPHYR_CURRENT_MODULE_DIR})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_wl}/zephyr/uart_modes.py)
 zephyr_include_directories(${_wl}/include ${_wl}/runtime/zephyr/include
   ${_wl}/adapters/zephyr/uart_dma/include ${_wl}/adapters/zephyr/uart_irq/include
   ${_wl}/adapters/zephyr/uart_poll/include ${_wl}/adapters/zephyr/usb_bulk/include

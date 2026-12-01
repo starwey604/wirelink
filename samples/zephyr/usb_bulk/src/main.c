@@ -2,13 +2,12 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include "application.h"
-#include "wirelink/zephyr/node.h"
+#include <wirelink/zephyr.h>
 #include "wirelink/platform.h"
-#include "wirelink/zephyr/usb_bulk.h"
 #include "wirelink/zephyr/detail/timeout.h"
 
 static wl_node_t node;
-static wl_zephyr_usb_bulk_t adapter;
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(usb, DT_NODELABEL(wl_usb));
 static usb_sample_application_t application;
 static uint8_t snapshots[WL_ENDPOINT_TX_COUNT][USB_SAMPLE_FRAME_MAX];
 static uint8_t rx[WL_PACKET_RX_SLOTS][WL_ZEPHYR_USB_BULK_RX_UNIT(USB_SAMPLE_FRAME_MAX)]
@@ -38,7 +37,7 @@ static void print_region(const char *name, const irq_region_t *region) {
 }
 static void print_stats(void) {
   wl_zephyr_usb_bulk_stats_t stats;
-  wl_zephyr_usb_bulk_get_stats(&adapter, &stats);
+  wl_zephyr_usb_bulk_get_stats(&usb.adapter, &stats);
   printk("wirelink_usb_kernel_cpu_v2,region,application_pass,calls,%llu,cycles,%llu,max,%u\n",
     (unsigned long long)pass_calls, (unsigned long long)pass_cycles, pass_max);
   printk("wirelink_usb_kernel_cpu_v2,rx,%u,tx,%u,rx_callback_cycles_mod32,%u,tx_callback_cycles_mod32,%u,"
@@ -63,27 +62,22 @@ int main(void) {
     .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .rx_unit_size = sizeof(rx[0]),
     .rx_frame_max = USB_SAMPLE_FRAME_MAX, .rx_wire_max = USB_SAMPLE_FRAME_MAX,
     .tx_frame_max = USB_SAMPLE_FRAME_MAX, .tx_wire_max = USB_SAMPLE_FRAME_MAX, .has_tx = 1};
-  wl_zephyr_usb_bulk_config_t physical = {0};
 #if defined(CONFIG_SAMPLE_WIRELINK_USB_CPU_STATS)
-  physical.cycle_counter = adapter_cycles;
+  usb.config.cycle_counter = adapter_cycles;
 #endif
-  error = wl_node_bind_transport(&node, &layout, wl_zephyr_usb_bulk_transport(&adapter, &physical));
+  wl_transport_t *transport = wl_zephyr_transport_dt(usb);
+  error = wl_node_bind_transport(&node, &layout, transport);
   if (error != WL_OK) { printk("USB adapter init: %d\n", error); return 1; }
-  error = wl_zephyr_usb_bulk_device_enable();
-  if (error == WL_OK) printk("Wirelink kernel native/NONE raw echo + application object sink ready payload=%u chunk=%u\n",
+  printk("Wirelink kernel native/NONE raw echo + application object sink ready payload=%u chunk=%u\n",
     USB_SAMPLE_PAYLOAD_MAX, USB_SAMPLE_CHUNK_MAX);
 #if defined(CONFIG_SAMPLE_WIRELINK_USB_CPU_STATS)
   uint32_t next_stats = k_uptime_get_32() + 1000;
 #endif
   while (error == WL_OK) {
     uint32_t now = k_uptime_get_32();
-    error = wl_zephyr_usb_bulk_service(&adapter);
-    if (error == WL_ERR_WOULD_BLOCK) error = WL_OK;
-    if (error == WL_ERR_IO && wl_zephyr_usb_bulk_rx_fault(&adapter) != WL_ZEPHYR_USB_RX_FAULT_NONE) {
-      printk("USB RX fault=%d; explicit re-enumeration\n", wl_zephyr_usb_bulk_rx_fault(&adapter));
-      error = wl_zephyr_usb_bulk_recover(&adapter);
-      if (error == WL_ERR_WOULD_BLOCK) error = WL_OK;
-    }
+    /* Service the transport separately: usb_sample_pass owns the endpoint's
+     * RX budget while an application response is waiting to be sent. */
+    error = transport->ops->service(transport, now);
     if (error != WL_OK) break;
 #if defined(CONFIG_SAMPLE_WIRELINK_USB_CPU_STATS)
     uint32_t began = wirelink_usb_cpu_cycle_count();
@@ -114,15 +108,13 @@ int main(void) {
     if (next_stats - now < maximum) maximum = next_stats - now;
 #endif
     uint32_t elapsed = k_uptime_get_32() - now;
-    if (usb_sample_ready(&application, &node.core, now) || wl_zephyr_usb_bulk_ready(&adapter) ||
+    if (usb_sample_ready(&application, &node.core, now) || wl_zephyr_usb_bulk_ready(&usb.adapter) ||
         (maximum != UINT32_MAX && elapsed >= maximum)) continue;
-    error = wl_zephyr_usb_bulk_wait(&adapter,
+    error = wl_zephyr_usb_bulk_wait(&usb.adapter,
         wl_zephyr_timeout_ms(maximum == UINT32_MAX ? maximum : maximum - elapsed));
     if (error == WL_ERR_NO_DATA) error = WL_OK;
   }
   printk("USB owner stopping: %d\n", error);
   usb_sample_close(&application);
-  error = wl_zephyr_usb_bulk_device_disable();
-  wl_err_t closed = wl_zephyr_node_close(&node, UINT32_MAX);
-  return error == WL_OK && closed == WL_OK ? 0 : 1;
+  return wl_zephyr_node_close(&node, UINT32_MAX) == WL_OK ? 0 : 1;
 }

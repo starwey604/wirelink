@@ -3,6 +3,12 @@
 /delete-node/ &zephyr_udc0;
 
 / {
+  wl_usb: wirelink-usb {
+    compatible = "wirelink,usb-bulk";
+    udc = <&zephyr_udc0>;
+    max-power = <75>;
+  };
+
   zephyr_uhc0: uhc_vrt0 {
     compatible = "zephyr,uhc-virtual";
 

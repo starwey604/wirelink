@@ -672,7 +672,9 @@ static wl_err_t stop(wl_zephyr_usb_bulk_t *adapter, bool detach_when_stopped) {
   atomic_set_bit(&adapter->flags, ADAPTER_STOPPING);
   wl_packet_stop(adapter->port);
   wl_err_t result = WL_OK;
-  if (atomic_test_bit(&adapter->flags, ADAPTER_ENABLED)) {
+  if (adapter->config.auto_enable && IS_ENABLED(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE)) {
+    result = wl_zephyr_usb_bulk_device_disable();
+  } else if (atomic_test_bit(&adapter->flags, ADAPTER_ENABLED)) {
     struct usbd_context *context = usbd_class_get_ctx(wl_usb_bulk_class_data());
     if (context == NULL) result = WL_ERR_NOT_INITIALIZED;
     else if (usbd_disable(context) != 0) result = WL_ERR_IO;
@@ -763,6 +765,7 @@ void wl_zephyr_usb_bulk_reset_stats(wl_zephyr_usb_bulk_t *adapter) {
   atomic_set(&adapter->active_service_cycles, 0);
   atomic_set(&adapter->active_service_max_cycles, 0);
   atomic_set(&adapter->errors, 0);
+  atomic_set(&adapter->recoveries, 0);
 }
 
 void wl_zephyr_usb_bulk_get_stats(const wl_zephyr_usb_bulk_t *adapter,
@@ -797,6 +800,7 @@ void wl_zephyr_usb_bulk_get_stats(const wl_zephyr_usb_bulk_t *adapter,
       (uint32_t)atomic_get(&adapter->active_service_cycles);
   out_stats->active_service_max_cycles =
       (uint32_t)atomic_get(&adapter->active_service_max_cycles);
+  out_stats->recoveries = (uint32_t)atomic_get(&adapter->recoveries);
   out_stats->errors = (uint32_t)atomic_get(&adapter->errors);
   out_stats->enabled = atomic_test_bit(&adapter->flags, ADAPTER_ENABLED);
   out_stats->rx_active = atomic_test_bit(&adapter->flags, ADAPTER_RX_ACTIVE);
@@ -823,7 +827,16 @@ static wl_err_t transport_attach(wl_transport_t *transport, const wl_transport_a
   wl_zephyr_usb_bulk_t *adapter = (wl_zephyr_usb_bulk_t *)transport;
   wl_zephyr_usb_bulk_config_t config = adapter->config;
   if (info->framing != WL_NODE_NATIVE) return WL_ERR_INVALID_ARG;
-  return initialize(adapter, &config, info);
+  wl_err_t result = initialize(adapter, &config, info);
+  if (result == WL_OK && config.auto_enable && IS_ENABLED(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE)) {
+    result = wl_zephyr_usb_bulk_device_enable();
+    if (result != WL_OK) {
+      /* Enable never acquired the device; unwind just the class binding. */
+      adapter->config.auto_enable = false;
+      (void)stop(adapter, true);
+    }
+  }
+  return result;
 }
 
 static wl_packet_submit_t transport_submit(wl_transport_t *transport, const uint8_t *data,
@@ -838,6 +851,11 @@ static wl_err_t transport_service(wl_transport_t *transport, uint32_t now) {
   wl_zephyr_usb_bulk_t *adapter = (wl_zephyr_usb_bulk_t *)transport;
   if (atomic_test_bit(&adapter->flags, ADAPTER_STOPPING)) return WL_OK;
   wl_err_t result = wl_zephyr_usb_bulk_service(adapter);
+  if (result == WL_ERR_IO && adapter->config.auto_recover &&
+      wl_zephyr_usb_bulk_rx_fault(adapter) != WL_ZEPHYR_USB_RX_FAULT_NONE) {
+    result = wl_zephyr_usb_bulk_recover(adapter);
+    if (result == WL_OK) atomic_inc(&adapter->recoveries);
+  }
   /* At the node boundary, a full ring is normal: let the endpoint drain it.
    * Readiness requests another service pass when a slot becomes writable. */
   return result == WL_ERR_WOULD_BLOCK ? WL_OK : result;

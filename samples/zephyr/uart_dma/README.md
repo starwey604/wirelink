@@ -8,8 +8,10 @@ The old ARQ/CRC32C stream configuration is removed; peers must explicitly use
 COBS/CRC16 ordinary DATA. There is no automatic wire-profile negotiation.
 
 The owner obtains a fresh identity from the native platform before initialization,
-then calls `wl_zephyr_node_poll` to wait on the adapter and step the node.
-`WL_ZEPHYR_UART_DMA_DEFINE` supplies the staging FIFO and aligned RX buffers. ISR callbacks
+then calls `wl_zephyr_node_run` to poll until an unrecoverable error and close.
+The `wirelink,uart` node in the board overlay points to UART1. Its controller's
+`dmas` property selects DMA in auto mode. `WL_ZEPHYR_TRANSPORT_DT_DEFINE`
+supplies the staging FIFO and both aligned DMA buffers. ISR callbacks
 stage bytes only. The receive callback retains no frame pointer. Shutdown joins
 actual DMA buffer returns and dispatched callbacks before storage can be reused.
 

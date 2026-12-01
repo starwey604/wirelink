@@ -38,9 +38,18 @@ config WIRELINK_ZEPHYR_WAIT
 	depends on MULTITHREADING
 	help
 	  Static semaphore, no internal thread, RPC table or protocol callback.
+# Zephyr's dt_compat functions cannot follow a phandle for every matching node.
+# Only run the EDT query in applications which actually declare a UART link.
+wl_uart_modes_n := none
+wl_uart_modes_y = $(shell,"$(PYTHON_EXECUTABLE)" "$(ZEPHYR_WIRELINK_MODULE_DIR)/zephyr/uart_modes.py")
+WL_UART_MODES := $(wl_uart_modes_$(dt_compat_enabled,$(DT_COMPAT_WIRELINK_UART)))
+
 config WIRELINK_ZEPHYR_UART_DMA
 	bool "Asynchronous UART packet adapter"
-	depends on SERIAL && UART_ASYNC_API
+	depends on SERIAL && SERIAL_SUPPORT_ASYNC
+	default y if "$(WL_UART_MODES)" = "dma" || "$(WL_UART_MODES)" = "dma irq"
+	select UART_ASYNC_API
+	imply DMA
 	select CACHE_MANAGEMENT if DCACHE
 	select WIRELINK_BYTE_FIFO_COBS
 	help
@@ -48,32 +57,15 @@ config WIRELINK_ZEPHYR_UART_DMA
 	  Stop waits for actual DMA buffer returns and callback quiescence.
 config WIRELINK_ZEPHYR_USB_BULK
 	bool "Native/NONE USB vendor bulk packet adapter"
-	depends on USB_DEVICE_STACK_NEXT
+	default y if DT_HAS_WIRELINK_USB_BULK_ENABLED
+	select USB_DEVICE_STACK_NEXT
 	help
 	  Two caller-owned RX units, one physical read/write, explicit boundary
 	  faults and real cancellation acknowledgement; no protocol work in I/O.
 config WIRELINK_ZEPHYR_USB_BULK_DEVICE
 	bool "Standalone Wirelink USB bulk device"
-	default n
-	depends on WIRELINK_ZEPHYR_USB_BULK
-if WIRELINK_ZEPHYR_USB_BULK_DEVICE
-config WIRELINK_ZEPHYR_USB_BULK_VID
-	hex "Vendor ID"
-	default 0x2fe3
-config WIRELINK_ZEPHYR_USB_BULK_PID
-	hex "Product ID"
-	default 0x574c
-config WIRELINK_ZEPHYR_USB_BULK_MANUFACTURER
-	string "Manufacturer"
-	default "Wirelink"
-config WIRELINK_ZEPHYR_USB_BULK_PRODUCT
-	string "Product"
-	default "Wirelink USB Bulk"
-config WIRELINK_ZEPHYR_USB_BULK_MAX_POWER
-	int "Maximum bus power (2 mA units)"
-	range 0 250
-	default 100
-endif
+	depends on WIRELINK_ZEPHYR_USB_BULK && DT_HAS_WIRELINK_USB_BULK_ENABLED
+	default y if !$(dt_compat_any_has_prop,$(DT_COMPAT_WIRELINK_USB_BULK),composite-device,True)
 config WIRELINK_ZEPHYR_UART_POLL_EXPERIMENTAL
 	bool "Experimental physical UART polling packet adapter"
 	depends on SERIAL && MULTITHREADING
@@ -83,7 +75,10 @@ config WIRELINK_ZEPHYR_UART_POLL_EXPERIMENTAL
 	  platform tx_idle callback confirms actual physical drain before reuse.
 config WIRELINK_ZEPHYR_UART_IRQ
 	bool "Interrupt-driven UART packet adapter"
-	depends on SERIAL && UART_INTERRUPT_DRIVEN
+	depends on SERIAL && SERIAL_SUPPORT_INTERRUPT
+	default y if "$(WL_UART_MODES)" = "irq" || "$(WL_UART_MODES)" = "dma irq"
+	default y if DT_HAS_WIRELINK_UART_ENABLED && !WIRELINK_ZEPHYR_UART_DMA
+	select UART_INTERRUPT_DRIVEN
 	select WIRELINK_BYTE_FIFO_COBS
 	help
 	  ISR stages bytes; owner parses. By default TX completes at FIFO acceptance.
@@ -98,6 +93,7 @@ config WIRELINK_ZEPHYR_UDP
 	bool "Native IPv4 UDP packet adapter"
 	depends on MULTITHREADING && NET_SOCKETS && NET_NATIVE_IPV4 && NET_NATIVE_UDP
 	depends on !NET_SOCKETS_OFFLOAD
+	default y if DT_HAS_WIRELINK_UDP_ENABLED
 	select ZVFS_EVENTFD
 	help
 	  Owner-only sockets, fixed peer and latched eventfd waiting. Optional

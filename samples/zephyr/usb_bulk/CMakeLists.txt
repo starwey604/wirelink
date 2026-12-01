@@ -8,8 +8,5 @@ list(APPEND ZEPHYR_EXTRA_MODULES ${WIRELINK_ROOT})
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(wirelink_usb_bulk)
 
-include(${WIRELINK_ROOT}/cmake/WirelinkWlc.cmake)
-wirelink_wlc_generate_codec(TARGET usb_control_codec
-  SCHEMA "${WIRELINK_ROOT}/tests/fixtures/wlc/current/control.wl")
-target_link_libraries(app PRIVATE usb_control_codec)
+wirelink_target_schema(app "${WIRELINK_ROOT}/tests/fixtures/wlc/current/control.wl")
 target_sources(app PRIVATE src/main.c src/application.c)

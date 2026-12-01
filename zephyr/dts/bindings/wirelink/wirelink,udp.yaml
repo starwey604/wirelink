@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink IPv4 datagram transport
+compatible: "wirelink,udp"
+include: base.yaml
+
+properties:
+  local-port:
+    type: int
+    required: true
+    min: 0
+    max: 65535
+    description: Local port on all interfaces; zero selects an ephemeral port.
+  peer-addr:
+    type: string
+    description: Numeric IPv4 address of the fixed peer.
+  peer-port:
+    type: int
+    default: 0
+    min: 0
+    max: 65535
+    description: Fixed peer port; if omitted, set it before binding.
+  service-budget:
+    type: int
+    default: 8
+    min: 1
+    max: 16
+    description: Maximum datagrams received per service pass.
+  retry-ms:
+    type: int
+    default: 0
+    min: 0
+    max: 2147483647
+    description: Retry delay in milliseconds; zero selects the adapter default.

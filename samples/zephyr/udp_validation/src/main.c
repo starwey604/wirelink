@@ -2,36 +2,29 @@
 #include <zephyr/ztest.h>
 #include <zephyr/net/socket.h>
 #include "business.h"
-#include "wirelink/zephyr/udp.h"
+#include <wirelink/zephyr.h>
 #include <string.h>
 /* Real generated RPCs over two real Zephyr UDP sockets. */
 static udp_validation_node_t endpoints[2];
-static wl_zephyr_udp_t adapters[2];
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(left, DT_NODELABEL(left_udp));
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(right, DT_NODELABEL(right_udp));
 static peer_client_t states[2];
 static uint32_t tick;
 static uint32_t incarnation;
 static unsigned executed;
 static uint32_t clock_read(void *user) { (void)user; return tick; }
-static struct net_sockaddr_in address(uint16_t port) {
-  struct net_sockaddr_in value = {.sin_family = NET_AF_INET, .sin_port = net_htons(port),
-    .sin_addr = NET_INADDR_LOOPBACK_INIT};
-  return value;
-}
 static int32_t add(void *user, const add_request_t *request, add_response_t *response) {
   ++executed; return peer_add(user, request, response);
 }
 static void setup(void) {
   memset(states, 0, sizeof(states)); executed = 0; tick = 100;
-  const uint16_t base = 49200;
+  /* Use the test clock for deterministic wraparound and timeout cases. */
+  left.config.clock = right.config.clock = (wl_clock_t){clock_read, NULL};
+  wl_transport_t *transports[] = {wl_zephyr_transport_dt(left), wl_zephyr_transport_dt(right)};
+  const udp_validation_handlers_t handlers = {.on_add = add, .on_telemetry = peer_sample};
   for (unsigned side = 0; side < 2; ++side) {
-    memset(&adapters[side], 0, sizeof(adapters[side]));
-    const udp_validation_handlers_t handlers = {.on_add = add, .on_telemetry = peer_sample};
-    wl_zephyr_udp_config_t config = {.local = address(base + side),
-      .peer = address(base + 1U - side),
-      .service_budget = 8,
-      .clock = {clock_read, NULL}};
     zassert_ok(udp_validation_bind_instance(&endpoints[side], ++incarnation,
-        wl_zephyr_udp_transport(&adapters[side], &config), &handlers, &states[side]));
+        transports[side], &handlers, &states[side]));
   }
 }
 static void pass(void) {
@@ -103,11 +96,11 @@ ZTEST(udp_validation, test_business_rejection_cancel_timeout_wrap_and_close) {
 ZTEST(udp_validation, test_finite_idle_wait_then_progress_after_notification) {
   setup();
   /* Drain initialization's latched publications. */
-  while (wl_zephyr_udp_wait(&adapters[0], 0) == WL_OK) { }
+  while (wl_zephyr_udp_wait(&left.adapter, 0) == WL_OK) { }
   uint32_t began = k_uptime_get_32();
   zassert_ok(wl_node_wait(&endpoints[0].node, tick, 15));
   zassert_true(k_uptime_get_32() - began >= 10);
-  wl_zephyr_udp_notify(&adapters[0]);
+  wl_zephyr_udp_notify(&left.adapter);
   began = k_uptime_get_32();
   zassert_ok(wl_node_wait(&endpoints[0].node, tick, 500));
   zassert_true(k_uptime_get_32() - began < 250);

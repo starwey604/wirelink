@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/ {
+  wl_usb: wirelink-usb {
+    compatible = "wirelink,usb-bulk";
+    product = "Wirelink USB bulk endpoint";
+  };
+};

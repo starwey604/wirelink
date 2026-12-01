@@ -1,21 +1,26 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/zephyr/usb_bulk.h"
 
-#if defined(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE)
+#include <zephyr/devicetree.h>
+
+#define WL_USB_DT_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(wirelink_usb_bulk)
+#if defined(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE) && DT_HAS_COMPAT_STATUS_OKAY(wirelink_usb_bulk) && !DT_PROP(WL_USB_DT_NODE, composite_device)
 #include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/usb/usbd.h>
 
-USBD_DEVICE_DEFINE(wl_usbd, DEVICE_DT_GET(DT_NODELABEL(zephyr_udc0)),
-                   CONFIG_WIRELINK_ZEPHYR_USB_BULK_VID, CONFIG_WIRELINK_ZEPHYR_USB_BULK_PID);
+#define WL_USB_UDC COND_CODE_1(DT_NODE_HAS_PROP(WL_USB_DT_NODE, udc), \
+    (DT_PHANDLE(WL_USB_DT_NODE, udc)), (DT_NODELABEL(zephyr_udc0)))
+USBD_DEVICE_DEFINE(wl_usbd, DEVICE_DT_GET(WL_USB_UDC),
+                   DT_PROP(WL_USB_DT_NODE, vid), DT_PROP(WL_USB_DT_NODE, pid));
 USBD_DESC_LANG_DEFINE(language);
-USBD_DESC_MANUFACTURER_DEFINE(manufacturer, CONFIG_WIRELINK_ZEPHYR_USB_BULK_MANUFACTURER);
-USBD_DESC_PRODUCT_DEFINE(product, CONFIG_WIRELINK_ZEPHYR_USB_BULK_PRODUCT);
+USBD_DESC_MANUFACTURER_DEFINE(manufacturer, DT_PROP(WL_USB_DT_NODE, manufacturer));
+USBD_DESC_PRODUCT_DEFINE(product, DT_PROP(WL_USB_DT_NODE, product));
 #if defined(CONFIG_HWINFO)
 USBD_DESC_SERIAL_NUMBER_DEFINE(serial);
 #endif
-USBD_CONFIGURATION_DEFINE(full_speed, 0, CONFIG_WIRELINK_ZEPHYR_USB_BULK_MAX_POWER, NULL);
-USBD_CONFIGURATION_DEFINE(high_speed, 0, CONFIG_WIRELINK_ZEPHYR_USB_BULK_MAX_POWER, NULL);
+USBD_CONFIGURATION_DEFINE(full_speed, 0, DT_PROP(WL_USB_DT_NODE, max_power), NULL);
+USBD_CONFIGURATION_DEFINE(high_speed, 0, DT_PROP(WL_USB_DT_NODE, max_power), NULL);
 
 static K_MUTEX_DEFINE(device_lock);
 static bool configured, initialized, requested, vbus_present;
@@ -80,6 +85,7 @@ wl_err_t wl_zephyr_usb_bulk_device_enable(void) {
   wl_err_t result = WL_OK;
   if (!usbd_can_detect_vbus(&wl_usbd) || vbus_present)
     result = connection_result(usbd_enable(&wl_usbd));
+  if (result != WL_OK) requested = false;
   k_mutex_unlock(&device_lock);
   return result;
 }
@@ -91,4 +97,7 @@ wl_err_t wl_zephyr_usb_bulk_device_disable(void) {
   k_mutex_unlock(&device_lock);
   return result;
 }
+#elif defined(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE)
+wl_err_t wl_zephyr_usb_bulk_device_enable(void) { return WL_ERR_NOT_SUPPORTED; }
+wl_err_t wl_zephyr_usb_bulk_device_disable(void) { return WL_ERR_NOT_SUPPORTED; }
 #endif

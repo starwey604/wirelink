@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/ {
+  fake_uart: fake-uart {};
+
+  wirelink_dma: wirelink-dma {
+    compatible = "wirelink,uart";
+    uart = <&fake_uart>;
+    mode = "dma";
+    dma-chunk-size = <60>;
+    dma-timeout-us = <71>;
+    rx-fifo-size = <128>;
+  };
+
+  wirelink_irq: wirelink-uart {
+    compatible = "wirelink,uart";
+    uart = <&fake_uart>;
+    current-speed = <230400>;
+    rx-fifo-size = <96>;
+    disable-rx-batching;
+  };
+};

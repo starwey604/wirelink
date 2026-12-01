@@ -8,7 +8,7 @@
 #include "wirelink/cobs.h"
 #include "wirelink/crc.h"
 #include "wirelink/endpoint.h"
-#include "wirelink/zephyr/uart_irq.h"
+#include <wirelink/zephyr.h>
 
 struct fake_uart {
   uart_irq_callback_user_data_t callback;
@@ -143,7 +143,7 @@ static DEVICE_API(uart, cdc_api) = {
 };
 static DEVICE_API(uart, missing_api) = {COMMON_API, .irq_tx_complete = fake_complete};
 static DEVICE_API(uart, no_callback_api) = {.irq_update = fake_update};
-DEVICE_DEFINE(fake_uart_full, "fake_uart_full", fake_init, NULL, &full_data, NULL, POST_KERNEL,
+DEVICE_DT_DEFINE(DT_NODELABEL(fake_uart), fake_init, NULL, &full_data, NULL, POST_KERNEL,
               CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &full_api);
 DEVICE_DEFINE(fake_uart_cdc, "fake_uart_cdc", fake_init, NULL, &cdc_data, NULL, POST_KERNEL,
               CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &cdc_api);
@@ -161,7 +161,7 @@ static void setup_config(uint32_t interval, bool wait_for_tx_idle) {
   memset(&full_data, 0, sizeof(full_data));
   full_data.line_idle = 1;
   wl_zephyr_uart_irq_config_t config = {
-      .uart = DEVICE_GET(fake_uart_full), .fifo_storage = {bytes, sizeof(bytes)},
+      .uart = DEVICE_DT_GET(DT_NODELABEL(fake_uart)), .fifo_storage = {bytes, sizeof(bytes)},
       .drain_check_ms = interval, .wait_for_tx_idle = wait_for_tx_idle};
   zassert_ok(bind_uart(&node, &stream, ++instance, (wl_span_t){rx[0], sizeof(rx)},
       (wl_span_t){tx, sizeof(tx)}, wl_zephyr_uart_irq_transport(&adapter, &config)));
@@ -169,7 +169,7 @@ static void setup_config(uint32_t interval, bool wait_for_tx_idle) {
 static void setup(void) { setup_config(0, true); }
 static void fire(void) {
   full_data.pending = true;
-  full_data.callback(DEVICE_GET(fake_uart_full), full_data.user_data);
+  full_data.callback(DEVICE_DT_GET(DT_NODELABEL(fake_uart)), full_data.user_data);
 }
 ZTEST(static_uart_irq, test_staged_rx_physical_tx_and_old_callback) {
   setup();
@@ -206,7 +206,7 @@ ZTEST(static_uart_irq, test_staged_rx_physical_tx_and_old_callback) {
   zassert_ok(wl_node_close(&node, 0));
   zassert_true(wl_packet_quiescent(&node.port));
   setup();
-  old(DEVICE_GET(fake_uart_full), old_user);
+  old(DEVICE_DT_GET(DT_NODELABEL(fake_uart)), old_user);
   zassert_false(wl_byte_fifo_readable(&adapter.fifo));
   zassert_ok(wl_node_close(&node, 0));
   zassert_true(wl_packet_quiescent(&node.port));
@@ -214,7 +214,7 @@ ZTEST(static_uart_irq, test_staged_rx_physical_tx_and_old_callback) {
 ZTEST(static_uart_irq, test_pipeline_retires_each_frame_at_fifo_acceptance) {
   memset(&full_data, 0, sizeof(full_data));
   wl_zephyr_uart_irq_config_t config = {
-    .uart = DEVICE_GET(fake_uart_full), .fifo_storage = {bytes, sizeof(bytes)}
+    .uart = DEVICE_DT_GET(DT_NODELABEL(fake_uart)), .fifo_storage = {bytes, sizeof(bytes)}
   };
   zassert_ok(bind_uart(&node, &stream, ++instance, (wl_span_t){rx[0], sizeof(rx)},
       (wl_span_t){tx, sizeof(tx)}, wl_zephyr_uart_irq_transport(&adapter, &config)));
@@ -235,18 +235,27 @@ ZTEST(static_uart_irq, test_pipeline_retires_each_frame_at_fifo_acceptance) {
   zassert_equal(full_data.complete_queries, 0U);
 }
 
-WL_ZEPHYR_UART_IRQ_DEFINE(configured, DEVICE_GET(fake_uart_full), 32);
-ZTEST(static_uart_irq, test_baud_configures_8n1_before_enabling_rx) {
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(explicit_dma, DT_NODELABEL(wirelink_dma));
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(configured, DT_NODELABEL(wirelink_irq));
+WL_ZEPHYR_UART_DT_CHECK_NODE(DT_NODELABEL(wirelink_irq), sizeof(tx));
+ZTEST(static_uart_irq, test_dt_explicit_dma_on_uart_without_dmas) {
+  zassert_not_null(wl_zephyr_transport_dt(explicit_dma));
+  zassert_equal(explicit_dma.adapter.config.timeout_us, 71);
+  zassert_equal(explicit_dma.adapter.config.rx_buffers[1].length, ROUND_UP(60, WL_NODE_BUFFER_ALIGN));
+}
+
+ZTEST(static_uart_irq, test_dt_auto_irq_configures_8n1_before_enabling_rx) {
   memset(&full_data, 0, sizeof(full_data));
+  zassert_true(configured.config.disable_rx_batching);
   full_data.rx_length = 2;
   full_data.error = UART_ERROR_OVERRUN;
   full_data.configure_result = -EIO;
   zassert_equal(bind_uart(&node, &stream, ++instance, (wl_span_t){rx[0], sizeof(rx)},
-      (wl_span_t){tx, sizeof(tx)}, wl_zephyr_uart_irq_open_static(configured, 230400)), WL_ERR_IO);
+      (wl_span_t){tx, sizeof(tx)}, wl_zephyr_transport_dt(configured)), WL_ERR_IO);
   zassert_is_null(full_data.callback);
   full_data.configure_result = 0;
   zassert_ok(bind_uart(&node, &stream, ++instance, (wl_span_t){rx[0], sizeof(rx)},
-      (wl_span_t){tx, sizeof(tx)}, wl_zephyr_uart_irq_open_static(configured, 230400)));
+      (wl_span_t){tx, sizeof(tx)}, wl_zephyr_transport_dt(configured)));
   zassert_equal(full_data.baud_rate, 230400U);
   zassert_equal(full_data.rx_offset, full_data.rx_length);
   zassert_equal(full_data.error, 0);

@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/ {
+  left_udp: left-udp {
+    compatible = "wirelink,udp";
+    local-port = <49200>;
+    peer-addr = "127.0.0.1";
+    peer-port = <49201>;
+  };
+
+  right_udp: right-udp {
+    compatible = "wirelink,udp";
+    local-port = <49201>;
+    peer-addr = "127.0.0.1";
+    peer-port = <49200>;
+  };
+};
