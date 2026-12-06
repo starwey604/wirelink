@@ -98,7 +98,63 @@ node device {
 
 ---
 
-## 二、 路由声明与生成的 C11 函数对照表
+## 二、 生成头文件结构与符号前缀
+
+以同时包含 `node arm { send JointState; }` 和 `node dashboard { recv JointState; }` 的协议为例，分别运行 `wlc compile --node arm` 与 `--node dashboard` 会生成结构对称、但按角色裁剪的 C11 头文件（均会自动 `#include <wirelink/node.h>`）：
+
+<Tabs>
+  <TabItem label="机械臂端头文件 (build/arm/telemetry.h)">
+    ```c
+    /* 1. 消息结构体 */
+    typedef struct joint_state joint_state_t;
+    struct joint_state {
+      uint32_t sample;
+      int32_t angle_cdeg;
+    };
+
+    /* 2. 机械臂节点结构体（首成员固定为 wl_node_t node） */
+    struct arm_node {
+      wl_node_t node;
+      /* 仅分配发布端所需的静态发送槽 */
+    };
+
+    /* 3. 绑定入口与发送 API（不超过 4 个必选标量字段附带 _val 快捷入口） */
+    wl_err_t arm_bind(arm_node_t *self, wl_transport_t *transport);
+    wl_err_t arm_bind_sync(arm_node_t *self, arm_tx_write_fn tx_write);
+    wl_err_t arm_send_joint_state(arm_node_t *self, const joint_state_t *value);
+    static inline wl_err_t arm_send_joint_state_val(
+        arm_node_t *self, uint32_t arg0, int32_t arg1);
+    ```
+  </TabItem>
+
+  <TabItem label="监控面板头文件 (build/dashboard/telemetry.h)">
+    ```c
+    /* 1. 共享相同的 joint_state_t 定义 */
+
+    /* 2. 监控节点结构体（首成员固定为 wl_node_t node） */
+    struct dashboard_node {
+      wl_node_t node;
+      /* 仅分配接收端所需的双 RX 接收缓冲 */
+    };
+
+    /* 3. 绑定入口与需要业务侧实现的接收回调 */
+    wl_err_t dashboard_bind(dashboard_node_t *self, wl_transport_t *transport);
+    wl_err_t dashboard_bind_sync(dashboard_node_t *self);
+    void dashboard_on_joint_state(dashboard_node_t *self, const joint_state_t *value);
+    ```
+  </TabItem>
+</Tabs>
+
+<Aside type="note" title="函数前缀约定">
+- **`<node>_*`**（如 `arm_*`、`dashboard_*`）：由 `wlc` 直接根据你在 `.wl` 中写的 `node` 名字生成，并非 Wirelink 保留前缀。
+- **`wl_node_*`**：核心库 `<wirelink/node.h>` 统一入口，传入 `&self.node` 驱动步进、休眠与停机。
+- **`wl_udp_*` / `wl_zephyr_*`**：传输适配器入口，负责打开、配置和释放物理链路。
+- *(示例工程中的 `example_*` 仅为 [`examples/common/`](https://github.com/starwey604/wirelink/tree/main/examples/common) 提供的信号捕获、时钟与端口解析辅助函数，不属于库 API。)*
+</Aside>
+
+---
+
+## 三、 路由声明与生成的 C11 函数对照表
 
 以 `node device { ... }` 为例：
 
@@ -116,7 +172,7 @@ node device {
 
 ---
 
-## 三、 编译期帧长上限宏
+## 四、 编译期帧长上限宏
 
 `wlc` 会在生成的 `.h` 中为每个节点输出精确到字节的容量宏（以大写 `<NODE>_` 为前缀）：
 

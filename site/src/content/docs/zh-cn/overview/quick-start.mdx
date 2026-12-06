@@ -1,57 +1,29 @@
 ---
 title: 快速开始
-description: 配置本地工具链，运行内置通信示例，并使用 wlc 编译你的第一份 .wl 协议文件。
+description: 验证本地 C11 构建环境，运行双进程通信示例，以及用 3 行 CMake 把 Wirelink 接入自有工程。
 sidebar:
   order: 3
 ---
 
-import { Steps, FileTree, Aside } from '@astrojs/starlight/components';
+import { Steps, FileTree, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-本页将引导你完成两项准备工作：
-1. 验证本地 C11 构建环境并运行仓库自带的基础示例。
-2. 构建协议编译器 `wlc`，从 `.wl` 文件生成 C 代码并运行双进程教程示例。
+在本地跑通 Wirelink 只需要满足一个核心条件：一台安装了 **CMake 3.21+** 和 **ISO C11 编译器**（GCC、Clang 或 MSVC）的机器。构建协议编译器 `wlc` 额外需要 **Rust / Cargo**；如果需要编译桌面 UDP 示例，则再准备一份独立版 Asio 头文件。
 
 ---
 
-## 前置要求
+## 一、 30 秒验证本地 C11 核心（无需安装 Rust）
 
-开始前请确认本地已安装以下工具：
+仓库 [`examples/endpoint/generated/`](https://github.com/starwey604/wirelink/tree/main/examples/endpoint/generated) 已附带一份预生成的节点源码，可立即验证工具链并运行内存回环：
 
-- **CMake 3.21+** 与支持 **ISO C11** 的编译器（GCC、Clang 或 MSVC）。默认主机测试与 UDP 适配器还需 C++20 编译器。
-- **Rust / Cargo**：用于构建协议编译器 `wlc`（若暂未安装，仍可先完成第一步）。
-- **独立版 Asio 头文件**（可选）：用于编译本地双进程 UDP 教程示例。
+```sh
+git clone https://github.com/starwey604/wirelink.git
+cd wirelink
+cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release
+cmake --build build/core --parallel
+./build/core/examples/wirelink_bare_metal_loopback
+```
 
----
-
-## 第一步：编译并运行基础示例
-
-仓库中自带了一份无需额外依赖即可运行的基础回环示例，适合先验证本地 C 工具链是否正常工作。
-
-<Steps>
-
-1. 克隆仓库并进入根目录：
-
-   ```sh
-   git clone https://github.com/starwey604/wirelink.git
-   cd wirelink
-   ```
-
-2. 配置并构建核心库与示例：
-
-   ```sh
-   cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release
-   cmake --build build/core --parallel
-   ```
-
-3. 运行本地回环示例：
-
-   ```sh
-   ./build/core/examples/wirelink_bare_metal_loopback
-   ```
-
-</Steps>
-
-终端输出以下内容表示构建与运行正常：
+输出以下一行即表示 C11 核心与工具链就绪：
 
 ```text
 6 bidirectional RPC completions, 2 telemetry messages; both endpoints quiescent
@@ -59,81 +31,94 @@ import { Steps, FileTree, Aside } from '@astrojs/starlight/components';
 
 ---
 
-## 第二步：构建 `wlc` 并编译双进程教程示例
-
-在实际项目中，你会先编写 `.wl` 协议文件，再由编译器 `wlc` 生成对应的 C11 节点代码或上位机客户端包。
+## 二、 构建 `wlc` 并运行双进程 UDP 示例
 
 <Steps>
 
-1. 在 Wirelink 根目录检出独立的 WLC 仓库并构建编译器（已有 `wlc/` 目录时可直接执行 `cargo build`）：
+1. 检出并编译独立编译器 `wlc`（已有同级或子目录 `wlc/` 时可直接运行 `cargo build`）：
 
    ```sh
    git clone https://github.com/starwey604/wlc.git wlc
    cargo build --release --locked --manifest-path wlc/Cargo.toml
    ```
 
-2. 查看最简单的单向消息协议 [`examples/00_telemetry/telemetry.wl`](https://github.com/starwey604/wirelink/blob/main/examples/00_telemetry/telemetry.wl)，其中定义了 1 条温度采样消息以及发布者（`pub`）和订阅者（`sub`）两个节点：
+2. 查看 6 行遥测协议 [`examples/00_telemetry/telemetry.wl`](https://github.com/starwey604/wirelink/blob/main/examples/00_telemetry/telemetry.wl)：
 
    {/* [docs:telemetry_schema] */}
    ```wl
-   message Telemetry @id(10) {
+   message JointState @id(10) {
      uint32 sample @id(1);
-     int32 temperature_centi_c @id(2);
+     int32 angle_cdeg @id(2);
    }
-   node pub { send Telemetry; }
-   node sub { recv Telemetry; }
+   node arm { send JointState; }
+   node dashboard { recv JointState; }
    ```
    {/* [/docs:telemetry_schema] */}
 
-3. 体验用 `wlc compile` 为 `pub` 节点生成 C 代码：
+3. 直接观察 `wlc compile` 为 `arm` 节点产出的文件结构：
 
    ```sh
    wlc/target/release/wlc compile examples/00_telemetry/telemetry.wl \
-     --node pub --out-dir build/my-pub
+     --node arm --out-dir build/my-arm
    ```
 
-4. 查看生成的 `build/my-pub/` 目录：
-
    <FileTree>
-   - build/my-pub/
-     - **telemetry.h** 消息结构体与节点函数声明，在业务代码中 `#include`
-     - **telemetry.c** 编解码与节点状态机实现，加入编译列表
-     - telemetry_manifest.json 构建与版本核对清单
+   - build/my-arm/
+     - **telemetry.h** 结构体、`arm_node_t` 与 `arm_bind` / `arm_send_joint_state*` 声明
+     - **telemetry.c** 编解码与节点状态机实现
+     - telemetry_manifest.json 契约版本与帧长上限元数据
    </FileTree>
 
-5. 安装独立版 Asio 头文件后，直接重新配置工程即可构建全部双进程 UDP 教程示例——CMake 会自动发现刚刚构建的 `wlc` 与本地 Asio，无需手动开启一堆选项：
+4. 安装独立版 Asio 后重新配置工程，CMake 会自动识别本地 `wlc` 与 Asio 并编译双进程教程目标（若 Asio 位于自定义路径，追加 `-DWIRELINK_ASIO_INCLUDE_DIR=/path/to/asio/include`）：
 
    ```sh
    cmake -S . -B build/examples -DCMAKE_BUILD_TYPE=Release
    cmake --build build/examples --target telemetry_subscriber telemetry_publisher
    ```
 
-   <Aside type="tip" title="Asio 位于自定义目录时">
-   若 CMake 提示未找到独立版 Asio 头文件，只需在配置命令中追加 `-DWIRELINK_ASIO_INCLUDE_DIR=/path/to/asio/include` 即可。
-   </Aside>
-
-6. 在两个终端中分别启动订阅端与发布端（按 `Ctrl-C` 退出）：
+5. 在两个终端中分别启动监控面板与机械臂端：
 
    ```sh
-   # 终端 1：先启动订阅端
+   # 终端 1：启动监控面板
    ./build/examples/examples/00_telemetry/telemetry_subscriber
 
-   # 终端 2：启动发布端
+   # 终端 2：启动机械臂关节遥测
    ./build/examples/examples/00_telemetry/telemetry_publisher
    ```
 
-   终端 1 每隔 200 毫秒输出 `sample=1 temperature_centi_c=-1234`，表示双进程通信已打通。
+   终端 1 每 200 ms 输出一条 `sample=1 angle=45.00 deg`。
 
 </Steps>
 
 ---
 
-## 接下来的学习路径
+## 三、 在你自己的工程中接入
 
-完成环境验证后，建议先确认已阅读[核心心智模型](/wirelink/zh-cn/overview/mental-model/)，再按顺序学习 5 节实战教程：
+不需要手写自定义命令或记各种内部目标名——无论桌面 CMake 还是 Zephyr 工程，接入入口统一都是 **`wirelink_target_schema(...)`**：
 
-1. **[01 单向消息：发布者与订阅者](/wirelink/zh-cn/learn/01-publish-subscribe/)** —— 从最简单的 `send` / `recv` 协议入手，打开生成的头文件看懂命名规则，分步拆解发布端与订阅端代码。
-2. **[02 双向调用：RPC 服务端与客户端](/wirelink/zh-cn/learn/02-request-response/)** —— 在同一份协议中实现 `serve` 与 `call`，掌握成功响应、业务拒绝码与 RPC 终态回调处理。
-3. **[03 数据建模：字符串、可选字段与多模块组合](/wirelink/zh-cn/learn/03-data-and-composition/)** —— 使用有界 `string<N>`、`bytes<N>`、`optional` 与 `import`，掌握零 `malloc` 回调中的按值拷贝规则。
-4. **[04 并发调用、背压流控与长任务模式](/wirelink/zh-cn/learn/04-concurrency-and-patterns/)** —— 掌握多路并发 RPC、`WL_ERR_WOULD_BLOCK` 处理、在单节点组合“短 RPC + 单向进度推送”，以及 `_ex` 超时与取消。
-5. **[05 接入串口、UDP 混合节点与上位机 SDK](/wirelink/zh-cn/learn/05-transports-and-host-sdk/)** —— 一行启用 UART 串口 `cobs_crc16` 分帧、编写 RPC + 遥测混合主循环，并生成 Python / C++20 上位机客户端。
+<Tabs>
+  <TabItem label="桌面 / 主机 CMake 工程">
+    ```cmake
+    find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)
+    add_executable(my_device main.c)
+    wirelink_target_schema(my_device app.wl NODE device TRANSPORT udp)
+    ```
+    *(`TRANSPORT` 可选 `udp`、`serial`、`usb_bulk`、`loopback`；传 `serial` 时自动启用 `cobs_crc16` 分帧，传 `usb_bulk` 时自动启用 512 字节 RX 对齐。)*
+  </TabItem>
+
+  <TabItem label="Zephyr 固件工程">
+    在 `prj.conf` 启用 `CONFIG_WIRELINK=y` 并在板级 `.overlay` 中声明 `wirelink,uart` 或 `wirelink,usb-bulk` 节点后，`CMakeLists.txt` 只需一行关联协议：
+
+    ```cmake
+    wirelink_target_schema(app device.wl NODE device)
+    ```
+    完整细节见 [适配器总览与 Zephyr 集成](/wirelink/zh-cn/adapters/overview/)。
+  </TabItem>
+</Tabs>
+
+---
+
+## 接下来的阅读路径
+
+- **系统掌握 API 与设计**：按顺序阅读[第 01 篇：发布与订阅](/wirelink/zh-cn/learn/01-publish-subscribe/) 至 第 05 篇，结合同步于 `examples/` 的源码建立完整开发习惯。
+- **直接对接硬件**：跳转到[传输适配器总览](/wirelink/zh-cn/adapters/overview/)，按板载外设查阅 [UART](/wirelink/zh-cn/adapters/uart/)、[USB Bulk](/wirelink/zh-cn/adapters/usb-bulk/) 或 [UDP](/wirelink/zh-cn/adapters/udp/)。

@@ -1,0 +1,85 @@
+---
+title: USB Bulk 适配器
+description: Zephyr wirelink,usb-bulk 原生 Vendor Bulk 类、512 字节 RX 对齐、自动重枚举恢复与主机 Wirelink::usb。
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+相比虚拟串口（CDC ACM），**USB Vendor Bulk** 天然带有包边界、无需 COBS 转义与软件 CRC 计算，也绕开了操作系统 TTY 缓冲层开销。Wirelink 内建的 Zephyr USB Bulk 类与主机端 `Wirelink::usb` 直接基于物理端点传输规范帧。
+
+- **零额外封装开销**：`framing = native;` 直接传递 4 字节帧头规范帧。
+- **零拷贝 RX 租约**：Zephyr USB OUT 请求直接写入节点 RX 槽，按 512 字节单元长度预留（覆盖全速 64 B / 高速 512 B 的短包与 ZLP 终结）。
+- **低延迟与高吞吐**：实测在 ESP32-S3（USB FS 12 Mbps）上单步 RPC 达 **7,402.2 ops/s**（p50 **129.6 µs**），在 NXP FRDM-MCXN947（USB HS 480 Mbps）上达 **11,505.4 ops/s**（p50 **84.5 µs**，批量传输 **16,966.4 KB/s**）。完整数据见[实测体积与硬件性能基线](/wirelink/zh-cn/reference/footprint-and-benchmarks/)。
+
+---
+
+## 一、 Zephyr：`wirelink,usb-bulk` Devicetree 绑定
+
+**Devicetree 是所有 USB Bulk 描述符与开关行为的唯一真相来源**（不维护重复的 Kconfig 字符串选项）。在 `.overlay` 中声明节点即可自动启用 `CONFIG_WIRELINK_ZEPHYR_USB_BULK` 与独立 USBD 设备注册：
+
+{/* [docs:zephyr_hello_usb_overlay] */}
+```dts
+/ {
+  wl_link: wirelink-usb {
+    compatible = "wirelink,usb-bulk";
+    product = "Wirelink Hello";
+  };
+};
+```
+{/* [/docs:zephyr_hello_usb_overlay] */}
+
+使用 `wirelink_target_schema(app device.wl NODE device)` 且工程启用了 USB Bulk 而未启用 UART IRQ/DMA 时，CMake 会自动传递 `RX_UNIT_ALIGN 512`，无需手动计算对齐宏。
+
+### 全部 Devicetree 属性参考
+
+| 属性名 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **`udc`** | `phandle` | *(可选，默认 `zephyr_udc0`)* | 独立设备模式下使用的 Zephyr USB 设备控制器。 |
+| **`vid`** | `int` | `0x2fe3` | USB Vendor ID（16 位整数）。 |
+| **`pid`** | `int` | `0x574c` | USB Product ID（16 位整数，`WL` ASCII 编码）。 |
+| **`manufacturer`** | `string` | `"Wirelink"` | USB 厂商字符串描述符。 |
+| **`product`** | `string` | `"Wirelink USB Bulk"` | USB 产品字符串描述符。 |
+| **`max-power`** | `int` | `100` | USB 配置描述符最大供电电流（单位 `2 mA`，默认 `200 mA`）。 |
+| **`composite-device`** | `boolean` | `false` | 复合设备模式：由应用自身管理 USBD 上下文并注册 Wirelink 类，不自动创建独立设备。 |
+| **`no-auto-enable`** | `boolean` | `false` | 禁止在 `wl_node_bind_transport` 时自动使能 USBD（留给应用自行调用 `wl_zephyr_usb_bulk_device_enable()`）。 |
+| **`no-auto-recover`** | `boolean` | `false` | 当物理端点出现边界丢失或传输异常时仅锁存 `rx_fault`，禁止适配器自动请求 USB 重新枚举恢复。 |
+
+### 自动使能、热插拔与边界故障恢复
+
+默认情况下（未设置 `no-auto-enable`、`no-auto-recover` 与 `composite-device`），`WL_ZEPHYR_TRANSPORT_DT_DEFINE` 会将 `config.auto_enable` 和 `config.auto_recover` 设为 `true`：
+
+1. **绑定即就绪**：调用 `<node>_bind(&dev, wl_zephyr_transport_dt(link))` 时自动启用独立 USB 设备，节点关闭（`wl_node_close`）时在等待物理取消回调完成后安全停用。
+2. **显式边界异常恢复**：若线缆拔插或主机端异常终止导致一个大于 512 字节单元的拼包半途断掉，适配器会锁存 `rx_fault`（如 `WL_ZEPHYR_USB_RX_FAULT_BOUNDARY_LOST`），而不会把残破半帧当作合法包递给内核。启用 `auto_recover` 时，下一次 `service()` 会自动触发完整的 USBD disable → re-enable 重枚举，并递增 `wl_zephyr_usb_bulk_stats_t.recoveries` 计数，在途内核实例与物理租约契约保持完好。
+
+<Aside type="note" title="自定义缓冲区或性能统计">
+通过 `WL_ZEPHYR_TRANSPORT_DT_DEFINE(usb, ...)` 定义的静态结构体，可在调用 `wl_zephyr_transport_dt(usb)` 之前微调 `usb.config`（例如挂接 `wake_consumer` 或 `cycle_counter`），并在运行时通过 `wl_zephyr_usb_bulk_get_stats(&usb.adapter, &stats)` 读取收发包数、错误与自动恢复次数。
+</Aside>
+
+---
+
+## 二、 主机端 C++20 适配器：`Wirelink::usb`
+
+主机端通过 **`Wirelink::usb`**（对应 CMake `TRANSPORT usb_bulk`，头文件 `<wirelink/astrial/packet_usb.hpp>`）与运行 `wirelink,usb-bulk` 的设备通信：
+
+```cmake
+find_package(Wirelink CONFIG REQUIRED COMPONENTS usb)
+add_executable(host_usb_client main.cpp)
+wirelink_target_schema(host_usb_client device.wl NODE host TRANSPORT usb_bulk)
+```
+
+C++ 侧通过 `wirelink::astrial::PacketUsbAdapter` 打开匹配 VID/PID 的接口：
+
+```cpp
+#include "device.h"
+#include <wirelink/astrial/packet_usb.hpp>
+
+wirelink::astrial::PacketUsbAdapter usb({
+    .usb = {.vid = 0x2fe3, .pid = 0x574c},
+});
+static host_node_t host;
+// host_bind(&host, usb.transport());
+```
+
+与设备端对称，若主机端检测到 USB 边界丢失或设备断开（`fault() != PacketUsbFault::none`），错误会保持锁存状态；应用可明确停止节点、重置 USB 传输并以新的 `PacketUsbAdapter` 与实例重新绑定，避免跨重连串扰旧会话状态。

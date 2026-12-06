@@ -5,14 +5,14 @@ sidebar:
   order: 3
 ---
 
-当设备端运行 Wirelink C11 节点（`wl_node_t`）时，上位机无需手写解析表或字节序转换代码。通过 `wlc sdk` 工具，编译器可以一次性为你产出完整的 C++20 头文件/静态库包装与原生 nanobind Python 扩展包（含完整 `.pyi` 类型提示）。入门联调示例可参考[第 05 课：接入串口、UDP 混合节点与上位机 SDK](/wirelink/zh-cn/learn/05-transports-and-host-sdk/)。
+当设备端运行 Wirelink C11 节点（`wl_node_t`）时，上位机无需手写解析表或字节序转换代码。通过 `wlc sdk` 工具，编译器可以一次性为你产出完整的 C++20 头文件/静态库包装与原生 nanobind Python 扩展包（含完整 `.pyi` 类型提示）。入门联调示例可参考[第 05 篇：跨语言上位机（Python 与 C++20 SDK）](/wirelink/zh-cn/learn/05-transports-and-host-sdk/)。
 
 ## 一键生成 SDK 工程
 
 选择同一份 `.wl` 中具有 `call` 路由的客户端节点，即可产出独立可编译的 SDK 项目骨架（已内置 `CMakeLists.txt`、`pyproject.toml`、C++ 头文件与 Python 封装）：
 
 ```sh
-wlc sdk calculator.wl --node client --out-dir ./calculator_sdk
+wlc sdk arm_control.wl --node controller --out-dir ./arm_sdk
 ```
 
 - 默认以 schema 主干名作为 C++ namespace（`<name>`），Python 包名为 `<name>_sdk`，可用 `--name <custom>` 与 `--package-version <ver>` 定制。
@@ -36,12 +36,26 @@ wlc sdk calculator.wl --node client --out-dir ./calculator_sdk
 | `CodecError` | `WirelinkError` | 线缆载荷格式损坏或字段编码超出声明上界 |
 | `InvalidArgumentError` | `WirelinkError` | 参数类型或取舍范围不符合字段要求 |
 
-完整安装编译流程与测试验证细节可参考 [examples/06_bindings/GUIDE.md](https://github.com/starwey604/wirelink/blob/main/examples/06_bindings/GUIDE.md)。若使用独立 wheel（`python -m build` 产出）安装，目标运行机无需安装 Rust 或 C 编译器，只需要匹配的 Python 运行时。
+完整安装编译流程与测试验证细节可参考 [`examples/06_bindings/GUIDE.md`](https://github.com/starwey604/wirelink/blob/main/examples/06_bindings/GUIDE.md)（下面摘自该工程独立的 wheel 端到端回归测试）：
+
+{/* [docs:python_sdk_client] */}
+```python title="examples/06_bindings/tests/check_wheel.py" {1-2,6-7}
+with Client.connect(Udp(peer=('127.0.0.1', port))) as client:
+    saved = client.add(left=20, right=22)
+    assert saved.sum == 42
+    try:
+        client.add(left=2**31 - 1, right=1)
+    except RejectedError as error:
+        assert error.status == 1
+```
+{/* [/docs:python_sdk_client] */}
+
+若使用独立 wheel（`python -m build` 产出）安装，目标运行机无需安装 Rust 或 C 编译器，只需要匹配的 Python 运行时。
 
 ## C++20 客户端与异步 `Operation<T>`
 
 对于上位机 C++ 服务、机器人主控或 Qt / ROS 节点，生成的 C++20 SDK 依托 `Wirelink::cpp`（结果与错误类型）和 `Wirelink::cpp_host`（独立拥有底层会合线程的 `Session`）：
 
-- **同步调用**: `client.add(request, timeout)` 返回 `wirelink::Result<AddResponse>`，通过无异常的强类型结果值携带数据或错误码。
-- **异步句柄**: `client.add_async(request, timeout)` 返回 `wirelink::Result<wirelink::Operation<AddResponse>>`，支持在合适时机等待完成或主动取消。
+- **同步调用**: `client.move_joint(request, timeout)` 返回 `wirelink::Result<MoveJointResponse>`，通过无异常的强类型结果值携带数据或错误码。
+- **异步句柄**: `client.move_joint_async(request, timeout)` 返回 `wirelink::Result<wirelink::Operation<MoveJointResponse>>`，支持在合适时机等待完成或主动取消。
 - **RAII 资源收口**: `Client` 仅支持移动语义（不可拷贝），析构或调用 `client.close()` 时会自动安全排干并停机底层网络会话。

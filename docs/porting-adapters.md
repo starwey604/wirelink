@@ -6,7 +6,7 @@ Wirelink 核心不读取时钟，也不运行线程、ISR、DMA 或 socket。节
 
 ## 一、同步整帧收发
 
-以下用 [遥测示例](../examples/00_telemetry/) 的 `pub` 和 `sub` 演示进程内回环。先生成两个节点：
+以下用 [遥测示例](../examples/00_telemetry/) 的 `arm` 和 `dashboard` 演示进程内回环。先生成两个节点：
 
 ```sh
 wlc compile examples/00_telemetry/telemetry.wl --all-nodes --out-dir build/telemetry
@@ -16,18 +16,18 @@ wlc compile examples/00_telemetry/telemetry.wl --all-nodes --out-dir build/telem
 
 ```c
 #include "telemetry.h"
-static pub_node_t publisher;
-static sub_node_t subscriber;
+static arm_node_t arm;
+static dashboard_node_t dashboard;
 
-static wl_err_t pub_tx_write(pub_node_t *self, const uint8_t *data, size_t length) {
+static wl_err_t arm_tx_write(arm_node_t *self, const uint8_t *data, size_t length) {
   (void)self;
-  return wl_node_rx_packet(&subscriber.node, data, length);
+  return wl_node_rx_packet(&dashboard.node, data, length);
 }
 ```
 
-调用 `pub_bind_sync(&publisher, pub_tx_write)` 和 `sub_bind_sync(&subscriber)` 并检查返回值。提交 `pub_send_telemetry()` 后，owner 分别调用 `wl_node_step(&publisher.node, now)` 和 `wl_node_step(&subscriber.node, now)`。应用实现 `sub_on_telemetry()` 接收业务值。实际驱动把完整包交给 `wl_node_rx_packet()`，返回成功表示完整包已复制到节点 RX 槽，回调随后由 owner 执行。
+调用 `arm_bind_sync(&arm, arm_tx_write)` 和 `dashboard_bind_sync(&dashboard)` 并检查返回值。提交 `arm_send_joint_state()` 后，owner 分别调用 `wl_node_step(&arm.node, now)` 和 `wl_node_step(&dashboard.node, now)`。应用实现 `dashboard_on_joint_state()` 接收业务值。实际驱动把完整包交给 `wl_node_rx_packet()`，返回成功表示完整包已复制到节点 RX 槽，回调随后由 owner 执行。
 
-默认初始化通过进程级 `wl_packet_instance_next()` 分配非零、不会回绕的实例号，分配失败会传递给调用者。它保证本进程内自动分配之间唯一。链路可能残留重启前旧包时，用 `pub_bind_sync_instance(&publisher, id, pub_tx_write)` 接入应用的持久会话身份策略，并避免显式 ID 与自动 ID 冲突。
+默认初始化通过进程级 `wl_packet_instance_next()` 分配非零、不会回绕的实例号，分配失败会传递给调用者。它保证本进程内自动分配之间唯一。链路可能残留重启前旧包时，用 `arm_bind_sync_instance(&arm, id, arm_tx_write)` 接入应用的持久会话身份策略，并避免显式 ID 与自动 ID 冲突。
 
 ### TX 是整帧事务，忙后必须通知恢复
 
@@ -120,17 +120,28 @@ UART 等流式链路使用节点内的 `wl_packet_stream_t`，可按需增加 `w
 <!-- [docs:udp_server_loop] -->
 ```c
 while (example_running()) {
+  /* 1. Wirelink: process incoming RPCs and TX completions first. */
   uint32_t now = example_now_ms();
   if (wl_node_step(&server.node, now) != WL_OK) { status = 1; break; }
+
+  /* 2. Wirelink: enqueue periodic telemetry (skip if slot busy). */
   if ((int32_t)(now - due) >= 0) {
     telemetry_t sample = {.sample = ++sequence};
     const wl_err_t error = udp_server_send_telemetry(&server, &sample);
-    if (error != WL_OK && error != WL_ERR_WOULD_BLOCK) { status = 1; break; }
+    if (error != WL_OK && error != WL_ERR_WOULD_BLOCK) {
+      status = 1;
+      break;
+    }
     due = now + 20;
   }
+
+  /* 3. Wirelink: resample clock, then wait up to next telemetry. */
   now = example_now_ms();
   uint32_t wait = (int32_t)(due - now) > 0 ? due - now : 0;
-  if (wl_node_wait(&server.node, now, wait) != WL_OK) { status = 1; break; }
+  if (wl_node_wait(&server.node, now, wait) != WL_OK) {
+    status = 1;
+    break;
+  }
 }
 ```
 <!-- [/docs:udp_server_loop] -->

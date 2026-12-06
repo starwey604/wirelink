@@ -1,54 +1,51 @@
 ---
 title: 核心心智模型
-description: 在写第一行代码前，理解 Wirelink 的 Node、4 种通信角色（发布/订阅与客户端/服务端），以及 Transport ← Node 运行时模型。
+description: 在写第一行代码前，理清 Wirelink 的 Node、4 种收发角色，以及 Transport ← Node 的单向绑定模型。
 sidebar:
   order: 2
 ---
 
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
-在进入代码和教程之前，花 3 分钟建立 Wirelink 的整体心智模型会让后续所有概念水到渠成。
+Wirelink 的抽象刻意收敛到最小集合：
+- **协议层（`.wl` 文件）**：`message`、`rpc` 与 `node`（承载 4 种收发方向）。
+- **运行时层（C11 代码）**：`Transport`（物理传输）与 `Node`（协议节点）。
 
-Wirelink 刻意将概念收敛到最小集合：
-- **协议层（`.wl` 文件）**：`message`、`rpc` 与 `node`（承载 4 种收发角色）。
-- **运行时层（C11 代码）**：`Transport`（传输）与 `Node`（节点）。
+理解这两层的切分方式后，从桌面 UDP 到 Zephyr DMA / USB 的所有代码都会保持完全一致的结构。
 
 ---
 
-## 一、什么是 `Node`？它和 Publisher / Server 有什么关系？
+## 一、 一个 `Node` 承接一端的所有角色
 
-在许多通信框架（如 ROS 2、iceoryx2）中，程序会先创建一个参与者实体，再在上面挂载发布者、订阅者、客户端或服务端。Wirelink 采用了相似但更适合单片机的静态设计：
+在不少框架中，程序需要先建参与者实体，再逐个挂载发布者、订阅者、客户端或服务端对象。在静态内存受限的 MCU 上，这种多层对象只会徒增指针与生命周期复杂度。
 
-- **`Node`（节点）**：代表通信链路**某一端的完整通信实体**——例如一块电机控制板固件、一个传感器节点，或者电脑上的上位机工具。
-- **角色（Role）**：不是单独创建、层层嵌套的对象，而是**直接声明在 `node { ... }` 内部的能力清单**。Wirelink 支持两种通信模式，对应 4 个角色关键字：
+Wirelink 中，**`Node` 代表物理链路某一端的完整通信端点**——例如电机控制板固件，或者上位机控制工具。所有通信能力直接写在 `node { ... }` 内部：
 
-| 通信模式 | 发起方角色 | 接收/响应方角色 | 行为特点 | 典型场景 |
+| 通信模式 | 发起方角色 | 接收/响应方角色 | 语义 | 典型用途 |
 | :--- | :--- | :--- | :--- | :--- |
-| **单向消息（Publish / Subscribe）** | **发布者** `send <Msg>` | **订阅者** `recv <Msg>` | 单向推送，发出即完成，不等待对端应答 | 周期上报传感器采样（Telemetry）、异步状态/告警通知 |
-| **双向调用（Request / Response）** | **客户端** `call <Rpc>` | **服务端** `serve <Rpc>` | 一问一答，必有明确终态：成功响应、业务拒绝码或超时 | 下发控制命令、修改参数、查询设备信息 |
+| **单向消息（Publish / Subscribe）** | `send <Msg>` | `recv <Msg>` | 单向推送，编码入队后不等待对端回执 | 传感器遥测（Telemetry）、状态变更或告警通知 |
+| **双向调用（Request / Response）** | `call <Rpc>` | `serve <Rpc>` | 一问一答，必有终态：成功响应、业务拒绝码或超时 | 下发控制命令、读写参数、查询设备信息 |
 
-### 一个 `Node` 可以同时承担多种角色
+### 同一个节点组合多种角色
 
-在实际嵌入式设备里，同一块 MCU 往往既要接收上位机的控制命令，又要周期性上报传感器数据。你不需要为它们分别创建多个节点对象，只需在同一个 `node` 中组合声明即可：
+电机控制器既需要响应上位机的调速 RPC，又要以固定频率上报当前转速。只需在同一个 `node` 中并列声明角色即可：
 
 ```mermaid
 flowchart LR
   subgraph Host["上位机节点: node controller"]
-    HC["客户端角色: call SetSpeed"]
-    HS["订阅者角色: recv Telemetry"]
+    HC["call SetSpeed"]
+    HS["recv Telemetry"]
   end
 
   subgraph MCU["设备固件节点: node motor"]
-    MS["服务端角色: serve SetSpeed"]
-    MP["发布者角色: send Telemetry"]
+    MS["serve SetSpeed"]
+    MP["send Telemetry"]
   end
 
   HC -->|"请求 (SetSpeedRequest)"| MS
   MS -.->|"响应 / 拒绝码 (SetSpeedResponse)"| HC
   MP -->|"单向推送 (Telemetry)"| HS
 ```
-
-对应的 `.wl` 协议只有十几行：
 
 ```wl
 message SetSpeedRequest @id(1) { int32 rpm @id(1); }
@@ -61,76 +58,70 @@ node controller { call SetSpeed; recv Telemetry; }
 node motor      { serve SetSpeed; send Telemetry; }
 ```
 
-<Aside type="note" title="按角色裁剪：没声明的角色占 0 字节内存">
-使用 `wlc compile app.wl --node motor` 编译电机端固件时，编译器**只会为 `motor` 声明的 `serve` 和 `send` 生成代码和静态缓冲区**，不会混入 `controller` 的代码，也不会为未使用的出站 RPC 客户端分配任何 RAM。
+<Aside type="note" title="按角色裁剪：未声明的方向占 0 字节">
+执行 `wlc compile app.wl --node motor` 时，编译器**只生成 `motor` 用到的 `serve` 和 `send` 代码及静态槽位**，不会包含 `controller` 的代码，也不会为未使用的出站 RPC 分配内存。
 </Aside>
 
 ---
 
-## 二、运行时只有两层：`Transport ← Node`
+## 二、 运行时两层结构：`Transport ← Node`
 
-传统通信库常常引入中间层（Broker 守护进程、独立 I/O 适配对象、多线程队列等），导致启动和关闭路径复杂。Wirelink 的 C11 运行时只有两个扁平概念，并且是**单向绑定**关系：
+Wirelink 不引入本地 Broker 守护进程，也没有跨层包装对象。C11 运行时只有**单向绑定**的两层：
 
 ```mermaid
 flowchart RL
-  T["传输层 (Transport)<br/>负责收发原始字节或数据包<br/>• 桌面 UDP: wl_udp_t<br/>• 驱动契约: wl_transport_t<br/>• 裸机钩子: tx_write 函数"]
-  N["协议节点 (Node)<br/>负责编解码、分帧、RPC 匹配与超时<br/>• 生成结构体: motor_node_t<br/>• 公共基类首成员: wl_node_t node"]
+  T["传输层 (Transport)<br/>负责搬运原始字节或数据包<br/>• Zephyr DT: wirelink,uart / usb-bulk / udp<br/>• 主机适配器: Wirelink::udp / serial / usb<br/>• 裸机同步钩子: tx_write 函数"]
+  N["协议节点 (Node)<br/>负责编解码、分帧、RPC 匹配与超时<br/>• 生成结构体: motor_node_t<br/>• 首成员固定为: wl_node_t node"]
   N -->|"单向绑定<br/>motor_bind(&motor, transport)"| T
 ```
 
-1. **传输（Transport）只管搬运字节**：它不关心消息字段，也不关心 RPC 超时。在桌面联调时它是官方 UDP 适配器（`<wirelink/udp.h>`）；在 RTOS 上它是串口/USB 驱动；在裸机 MCU 上它甚至只需要你提供一个同步发包函数 `tx_write`。
-2. **节点（Node）只管协议与业务**：你把节点单向绑定到传输上后，应用主循环只与节点打交道——推进状态机、发起发送/调用、等待事件和关闭停机。更换底层物理链路时，业务回调一行也不用改。
+1. **`Transport` 只负责搬运字节或数据报**：不关心消息结构，也不维护 RPC 超时。更换物理链路时，业务回调一行也不用修改。
+2. **`Node` 只负责协议与状态机**：应用主循环只面向节点调用统一的生命周期接口——推进、等待、取消和关闭。
 
-### 看懂代码中的三类函数前缀
+### 三类函数前缀各司其职
 
-为了避免不同节点生成一堆难以辨认的杂乱符号，Wirelink 将函数前缀严格划分为三类：
-
-| 前缀 | 来源 | 职责举例 |
+| 前缀 | 来源 | 职责 |
 | :--- | :--- | :--- |
-| **`wl_udp_*`**（或板级驱动） | `<wirelink/udp.h>` 等传输头 | 打开、配置与关闭物理传输（`wl_udp_open`、`wl_udp_transport`、`wl_udp_close`） |
-| **`wl_node_*`** | 核心库 `<wirelink/node.h>` | 所有节点共用的运行时操作，传入基类成员 `&self.node`。常规主循环用 `wl_node_poll` 驱动收发，退出时用 `wl_node_close` 关闭节点。 |
-| **`<node>_*`** | `wlc` 根据 `.wl` 节点名生成 | 仅包含本节点专属的类型、绑定入口与业务收发（如 `motor_node_t`、`motor_bind`、`motor_send_telemetry`、`motor_on_set_speed`） |
+| **`wl_udp_*`** / **`wl_zephyr_*`** | 传输适配器头文件 | 打开、配置与关闭物理传输（例如 `wl_zephyr_transport_dt`、`wl_udp_open`） |
+| **`wl_node_*`** | 核心库 `<wirelink/node.h>` | 与业务无关的公共运行时操作，接收 `&self.node`（`wl_node_poll`、`wl_node_step`、`wl_node_close`、`wl_node_cancel`） |
+| **`<node>_*`** | `wlc` 按 `.wl` 节点名生成 | 本节点专属的类型、绑定入口和业务收发接口（`motor_node_t`、`motor_bind`、`motor_send_telemetry`、`motor_on_set_speed`） |
 
 ---
 
-## 三、数据在主循环中的流转方式（单所有权步进）
+## 三、 单所有权主循环与确定性背压
 
-一个节点由同一个主循环或 RTOS 任务驱动。常规循环调用 `wl_node_poll`，它先按需等待工作，再采样时钟并推进一次状态机。
+每个节点由同一个执行上下文（Owner：裸机主循环或单个 RTOS 线程）拥有并推进。常规事件循环调用 `wl_node_poll`：无事时由驱动原生事件休眠等待，有数据或定时到期时采时并推进一次 `wl_node_step`：
 
 ```mermaid
 sequenceDiagram
   participant Wire as 物理链路 / Transport
-  participant Loop as 应用主循环 (单所有权 Owner)
+  participant Loop as 应用主循环 (Owner)
   participant Node as 节点 (wl_node_t)
 
   Loop->>Node: 1. 绑定传输 (<node>_bind / <node>_bind_sync)
   loop 主循环
-    Wire-->>Node: 收到数据帧（存入双 RX 缓冲槽）
+    Wire-->>Node: 收到报文（写入双 RX 槽或 SPSC FIFO）
     Loop->>Node: 2. wl_node_poll(&n.node, clock, max_wait_ms)
     activate Node
-    Node->>Loop: 解码并顺序触发业务回调 (<node>_on_*)
-    Node->>Wire: 编码并经传输层写出消息或响应
+    Node->>Loop: 在 Owner 上下文顺序执行业务回调 (<node>_on_*)
+    Node->>Wire: 编码并经传输层写出响应或推送消息
     deactivate Node
   end
 ```
 
-裸机循环若需持续处理其他外设，可直接用 `wl_node_step` 推进一次。自定义调度器可用 `wl_node_readiness` 查询就绪状态和最近截止时间，或用 `wl_node_wait` 单独等待。
-
-1. **业务回调在同一上下文顺序执行**：数据可以在 UART 中断或网络线程到达，`on_<msg>` / `on_<rpc>` 由驱动节点的主循环在步进时调用。
-2. **内存与流控显式可控**：节点内部在编译期固定分配了静态槽位（例如 4 路并发出站 RPC、1 个单向消息缓冲槽）。发送过快或链路暂忙时，API 不会偷偷 `malloc` 也不会卡死，而是立即返回 **`WL_ERR_WOULD_BLOCK`**，把决策权（下轮重试还是丢弃旧采样）明确交给应用层。
-3. **分帧与业务完全正交**：在 UDP 或 USB Bulk 等自带包边界的链路上使用默认 `framing = native;`；换成 UART 串口字节流时，只需在 `node` 中加一行 **`framing = cobs_crc16;`**，业务消息和回调函数完全不变。
+1. **业务回调严格串行执行**：硬件接收发生在中断或 DMA 回调，但解包与 `<node>_on_*` 回调全部推迟到 Owner 的 `wl_node_step` 内执行，业务代码免于加锁。
+2. **显式背压（`WL_ERR_WOULD_BLOCK`）**：节点容量在编译期固定（例如默认 4 路并发出站 RPC、1 个单向消息缓冲槽）。发送过快或发送槽未排空时直接返回 `WL_ERR_WOULD_BLOCK`，由应用明确选择“延后重试”或“丢弃旧采样”。
+3. **分帧与业务彻底正交**：UDP 或 USB Bulk 使用 `framing = native;`；UART 串口换成 `framing = cobs_crc16;`（在 Zephyr 或 CMake `TRANSPORT serial` 中还会自动推断），消息字段和业务回调完全不变。
 
 ---
 
 ## 下一步
 
-建立好这套心智模型后，接下来的学习路线会非常顺畅：
-
 <CardGrid>
   <Card title="快速开始" icon="rocket">
-    3 分钟构建核心库、编译器 wlc 与内置示例，验证本地环境。[前往快速开始 →](/wirelink/zh-cn/overview/quick-start/)
+    配置环境、跑通仓库示例，或把 wirelink_target_schema 接入已有工程。[前往快速开始 →](/wirelink/zh-cn/overview/quick-start/)
   </Card>
-  <Card title="第 01 课：单向消息（发布与订阅）" icon="open-book">
-    从最简单的发布者与订阅者开始，亲手编写并运行第一个双进程通信示例。[进入第 01 课 →](/wirelink/zh-cn/learn/01-publish-subscribe/)
+  <Card title="第 01 篇：单向遥测（Publish / Subscribe）" icon="open-book">
+    从最简单的 send / recv 遥测场景入手，5 分钟跑通双端收发。[进入第 01 篇 →](/wirelink/zh-cn/learn/01-publish-subscribe/)
   </Card>
 </CardGrid>

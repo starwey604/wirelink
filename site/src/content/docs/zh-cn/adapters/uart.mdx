@@ -1,0 +1,124 @@
+---
+title: UART 适配器
+description: Zephyr wirelink,uart（自动切换 DMA / 中断）、编译期 FIFO 长度断言、裸机同步/流式接入与主机 Wirelink::serial。
+sidebar:
+  order: 2
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+UART 是无包边界的连续字节流。Wirelink 通过外层 **`cobs_crc16`** 连接器为串口帧增加 `0x00` 定界符与 CRC-16/CCITT-FALSE 校验，同时将硬件收发状态、SPSC 字节 FIFO 与断包重同步收口在适配器内部。
+
+---
+
+## 一、 Zephyr：`wirelink,uart` Devicetree 绑定
+
+在板级 `.overlay` 中声明一个 `compatible = "wirelink,uart"` 节点即可，构建系统会自动根据所指向 UART 控制器的硬件能力选择 **异步 DMA 驱动（`uart_dma`）** 或 **中断驱动（`uart_irq`）**：
+
+{/* [docs:zephyr_hello_uart_overlay] */}
+```dts
+/ {
+  wl_link: wirelink-uart {
+    compatible = "wirelink,uart";
+    uart = <&uart1>;
+  };
+};
+```
+{/* [/docs:zephyr_hello_uart_overlay] */}
+
+### 全部 Devicetree 属性参考
+
+| 属性名 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **`uart`** | `phandle` | *必选* | 该传输独占使用的 Zephyr UART 控制器节点（如 `<&uart1>`）。 |
+| **`mode`** | `string` | `"auto"` | `"auto"` / `"irq"` / `"dma"`。`"auto"` 在控制器具备 `dmas` 属性且异步串口 API 可用时选 DMA，否则选 IRQ。 |
+| **`current-speed`** | `int` | `0` | 波特率（bps）。为 `0` 时保留串口控制器既有波特率配置；非零时以 8N1 重新配置端口。 |
+| **`rx-fifo-size`** | `int` | `2048` | 中断 / DMA 回调到 Owner 主循环之间的 SPSC 暂存环形缓冲字节数。 |
+| **`dma-chunk-size`** | `int` | `512` | 异步 DMA 模式下双切换接收缓冲每块的字节数（内部自动按 `WL_NODE_BUFFER_ALIGN` 对齐）。 |
+| **`dma-timeout-us`** | `int` | *(平台默认)* | 异步 DMA 接收空闲超时（微秒）。ESP32 系列默认 `0`，其余平台默认 `200`。 |
+| **`wait-for-tx-idle`** | `boolean` | `false` | 部分驱动的 TX 完成中断早于物理移位寄存器排空，置位后将等待硬件真正空闲。 |
+| **`disable-rx-batching`** | `boolean` | `false` | 禁用 IRQ 接收唤醒合并（默认合并通知以减少高频字节中断下的唤醒次数）。 |
+
+<Aside type="tip" title="编译期校验 rx-fifo-size">
+若协议单帧线缆上限较高，可在代码中加入：
+```c
+WL_ZEPHYR_UART_DT_CHECK_NODE(DT_NODELABEL(wl_link), DEVICE_RX_WIRE_MAX);
+```
+如果 Devicetree 里配置的 `rx-fifo-size` 小于节点的最大物理帧长，编译会立即以 `BUILD_ASSERT` 报错拦截。
+</Aside>
+
+### DMA vs IRQ 在实测中的取舍
+
+- **高包频、短 RPC 为主**：在部分 SoC 上，每次极小包配置 DMA 事务的固定开销大于直接读硬件 FIFO。例如在 ESP32-S3 3 Mbps 硬件压测中，小包单步 RPC 上 `uart_irq`（**4,741.5 ops/s**，p50 延迟 **207.8 µs**）优于 `uart_dma`（**2,249.7 ops/s**，**437.8 µs**）。此时可在 `.overlay` 中直接写 `mode = "irq";` 切到中断模式，无需修改 C 代码。
+- **大帧或低 CPU 占用为主**：可将 `mode` 保持 `"auto"` 或显式设为 `"dma"`，并适当调大 `dma-chunk-size`。
+
+---
+
+## 二、 裸机 / 自定义 RTOS：同步发送与 `rx_feed` 留尾规则
+
+当没有现成 Zephyr 适配器、需要自己对接板级 UART 寄存器或环形缓冲时，在 `.wl` 节点中声明 `framing = cobs_crc16;` 并使用 `<node>_bind_sync` 接入（完整细节见 [驱动移植指南](/wirelink/zh-cn/how-to/custom-drivers/)）：
+
+<Tabs>
+  <TabItem label="同步整帧发送钩子 (tx_write)">
+    节点写出线缆帧时会调用 `tx_write(self, data, length)`。**要么将 `length` 字节全部拷入发送队列并返回 `WL_OK`，要么一字节也不接收并返回 `WL_ERR_WOULD_BLOCK`**：
+
+    ```c
+    static wl_err_t uart_tx_write(device_node_t *self, const uint8_t *data, size_t length) {
+      (void)self;
+      if (uart_tx_ring_free_space() < length) {
+        return WL_ERR_WOULD_BLOCK;
+      }
+      uart_tx_ring_push(data, length);
+      uart_start_tx_irq();
+      return WL_OK;
+    }
+    ```
+
+    发送队列腾出空间后，从发送完成中断或轮询上下文调用 **`wl_node_tx_ready(&dev.node)`** 通知节点恢复发送。
+  </TabItem>
+
+  <TabItem label="串口字节流接收 (wl_node_rx_feed)">
+    连续字节流通过 `wl_node_rx_feed(&dev.node, chunk, avail, &consumed)` 喂入。**无论返回值是 `WL_OK`、`WL_ERR_WOULD_BLOCK` 还是坏帧错误，都从环形缓冲移走前 `consumed` 个字节，把剩余尾部留到下一轮继续喂入**：
+
+    ```c
+    uint8_t chunk[64];
+    size_t avail = uart_rx_ring_peek(chunk, sizeof(chunk));
+    if (avail > 0) {
+      size_t consumed = 0;
+      (void)wl_node_rx_feed(&dev.node, chunk, avail, &consumed);
+      if (consumed > 0) {
+        uart_rx_ring_drop(consumed);
+      }
+    }
+    wl_node_step(&dev.node, board_millis());
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## 三、 主机端 C++20 适配器：`Wirelink::serial`
+
+桌面或边缘 Linux 主机通过 **`Wirelink::serial`**（对应 CMake `TRANSPORT serial`，头文件 `<wirelink/astrial/packet_serial.hpp>`）与单片机串口通信：
+
+```cmake
+find_package(Wirelink CONFIG REQUIRED COMPONENTS serial)
+add_executable(host_tool main.cpp)
+wirelink_target_schema(host_tool device.wl NODE host TRANSPORT serial)
+```
+
+在 C++ 中通过 `wirelink::astrial::PacketSerialAdapter` 打开串口并返回 `wl_transport_t *` 交给生成节点绑定：
+
+```cpp
+#include "device.h"
+#include <wirelink/astrial/packet_serial.hpp>
+
+wirelink::astrial::PacketSerialAdapter serial({
+    .port = "/dev/ttyACM0",
+    .baud_rate = 3000000,
+});
+static host_node_t host;
+// host_bind(&host, serial.transport());
+```
+
+`PacketSerialAdapter` 内部持有独立 SPSC 字节 FIFO 与后台串口读写线程；`wl_node_step` 执行时在 Owner 线程完成 COBS+CRC16 解包并顺序触发业务回调，避免在异步 I/O 线程直接跑状态机。

@@ -10,6 +10,6 @@ message InfoResponse @id(31) {
 }
 
 rpc GetInfo(InfoRequest) -> InfoResponse;
-node info_client { call GetInfo; }
-node info_server { serve GetInfo; }
+node inspector { call GetInfo; }
+node arm_board { serve GetInfo; }
 // [/docs:device_info_schema]

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import textwrap
 
-SOURCE_EXTENSIONS = {".c", ".h", ".cpp", ".hpp", ".wl", ".py"}
+SOURCE_EXTENSIONS = {".c", ".h", ".cpp", ".hpp", ".wl", ".py", ".overlay", ".conf"}
 MARKER_RE = re.compile(
     r"^\s*(?:/\*\s*|//\s*|#\s*)\[(/?)docs:([a-zA-Z0-9_.-]+)\]\s*(?:\*/)?\s*$"
 )
@@ -43,37 +43,43 @@ REQUIRED_SNIPPETS = {
     "udp_host_step",
     "python_sdk_client",
     "loopback_setup",
+    "zephyr_hello_schema",
+    "zephyr_hello_uart_overlay",
+    "zephyr_hello_usb_overlay",
+    "zephyr_hello_cmake",
+    "zephyr_hello_main",
 }
 
 
-def collect_snippets(examples_dir: Path) -> dict[str, tuple[Path, str]]:
+def collect_snippets(roots: list[Path]) -> dict[str, tuple[Path, str]]:
     """Extract all named [docs:<name>] fragments from compiled example sources."""
     snippets: dict[str, tuple[Path, str]] = {}
-    for path in sorted(examples_dir.rglob("*")):
-        if not path.is_file() or path.suffix not in SOURCE_EXTENSIONS:
-            continue
-        if any(part in {"build", "generated", "__pycache__"} for part in path.parts):
-            continue
-        active: dict[str, list[str]] = {}
-        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            match = MARKER_RE.match(line)
-            if match:
-                closing, name = match.group(1) == "/", match.group(2)
-                if not closing:
-                    if name in active or name in snippets:
-                        raise RuntimeError(f"Duplicate [docs:{name}] in {path}:{lineno}")
-                    active[name] = []
-                else:
-                    if name not in active:
-                        raise RuntimeError(f"Unmatched [/docs:{name}] in {path}:{lineno}")
-                    raw = "\n".join(active.pop(name))
-                    snippets[name] = (path, textwrap.dedent(raw).strip())
+    for source_root in roots:
+        for path in sorted(source_root.rglob("*")):
+            if not path.is_file() or (path.suffix not in SOURCE_EXTENSIONS and path.name != "CMakeLists.txt"):
                 continue
-            for lines in active.values():
-                lines.append(line)
-        if active:
-            unclosed = ", ".join(sorted(active))
-            raise RuntimeError(f"Unclosed [docs:{unclosed}] in {path}")
+            if any(part in {"build", "generated", "__pycache__"} for part in path.parts):
+                continue
+            active: dict[str, list[str]] = {}
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                match = MARKER_RE.match(line)
+                if match:
+                    closing, name = match.group(1) == "/", match.group(2)
+                    if not closing:
+                        if name in active or name in snippets:
+                            raise RuntimeError(f"Duplicate [docs:{name}] in {path}:{lineno}")
+                        active[name] = []
+                    else:
+                        if name not in active:
+                            raise RuntimeError(f"Unmatched [/docs:{name}] in {path}:{lineno}")
+                        raw = "\n".join(active.pop(name))
+                        snippets[name] = (path, textwrap.dedent(raw).strip())
+                    continue
+                for lines in active.values():
+                    lines.append(line)
+            if active:
+                unclosed = ", ".join(sorted(active))
+                raise RuntimeError(f"Unclosed [docs:{unclosed}] in {path}")
     missing = sorted(REQUIRED_SNIPPETS - snippets.keys())
     if missing:
         raise RuntimeError(f"Missing required source anchors in examples/: {', '.join(missing)}")
@@ -124,7 +130,7 @@ def main() -> None:
     parser.add_argument("paths", nargs="*", help="Optional Markdown/MDX files or directories to verify")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    snippets = collect_snippets(root / "examples")
+    snippets = collect_snippets([root / "examples", root / "samples/zephyr/hello_device"])
     documents: list[Path] = []
     if args.paths:
         for raw in args.paths:

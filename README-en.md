@@ -8,17 +8,17 @@ Wirelink and WLC use development version **0.0.99**. Generated C uses **codegen 
 
 ## Three steps
 
-1. Declare messages, `rpc Add(AddRequest) -> AddResponse;`, and node roles such as `node client { call Add; }` / `node server { serve Add; }` in one file. See [calculator.wl](examples/01_rpc/calculator.wl).
+1. Declare messages, `rpc MoveJoint(MoveJointRequest) -> MoveJointResponse;`, and node roles such as `node controller { call MoveJoint; }` / `node arm { serve MoveJoint; }` in one file. See [arm_control.wl](examples/01_rpc/arm_control.wl).
 2. Generate the role you deploy:
 
    ```sh
-   wlc compile examples/01_rpc/calculator.wl --node server --out-dir build/server
+   wlc compile examples/01_rpc/arm_control.wl --node arm --out-dir build/arm
    # Use --all-nodes for a process hosting both roles.
-   wlc sdk examples/01_rpc/calculator.wl --node client --name calculator --out-dir build/sdk
+   wlc sdk examples/01_rpc/arm_control.wl --node controller --name arm_control --out-dir build/sdk
    ```
 
-   No nodes means codec-only output. One node is selected automatically; multiple nodes require `--node` or `--all-nodes` for C generation. To attach the schema to an existing CMake target, use `wirelink_target_schema(app calculator.wl NODE server)`.
-3. Implement `server_on_add()` and the whole-frame synchronous `server_tx_write()` hook, call `server_bind_sync(&server, server_tx_write)`, deliver packets through `wl_node_rx_packet(&server.node, bytes, length)`, and advance `wl_node_step(&server.node, now)`. See the [two-process UDP example](examples/01_rpc/). Notify `wl_node_tx_ready(&server.node)` after a busy sink becomes writable. Use `server_bind` for asynchronous DMA or zero-copy drivers.
+   No nodes means codec-only output. One node is selected automatically; multiple nodes require `--node` or `--all-nodes` for C generation. To attach the schema to an existing CMake target, use `wirelink_target_schema(app arm_control.wl NODE arm)`.
+3. Implement `arm_on_move_joint()` and the whole-frame synchronous `arm_tx_write()` hook, call `arm_bind_sync(&arm, arm_tx_write)`, deliver packets through `wl_node_rx_packet(&arm.node, bytes, length)`, and advance `wl_node_step(&arm.node, now)`. See the [two-process UDP example](examples/01_rpc/). Notify `wl_node_tx_ready(&arm.node)` after a busy sink becomes writable. Use `arm_bind` for asynchronous DMA or zero-copy drivers.
 
 Simple RPC calls start their timeout at the next owner step. The `_ex` form accepts explicit time, timeout, callback context, and an optional cancellation handle. Stop the RX producer before closing; step until the node is quiescent before reusing its storage.
 

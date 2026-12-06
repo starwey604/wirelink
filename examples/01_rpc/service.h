@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#ifndef WIRELINK_CALCULATOR_EXAMPLE_SERVICE_H
-#define WIRELINK_CALCULATOR_EXAMPLE_SERVICE_H
-#include "calculator.h"
-wl_err_t calculator_async_example(client_node_t *client);
-int calculator_async_count(void);
+#ifndef WIRELINK_ARM_CONTROL_EXAMPLE_SERVICE_H
+#define WIRELINK_ARM_CONTROL_EXAMPLE_SERVICE_H
+#include "arm_control.h"
+wl_err_t arm_async_example(controller_node_t *controller);
+int arm_async_count(void);
 #endif

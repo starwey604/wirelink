@@ -1,6 +1,6 @@
 ---
-title: 静态资源：实测 Flash 与完整装配 RAM 账本
-description: 在 GCC -Os 下实测 Wirelink 核心模块代码体积与包含端口、双 RX 及流缓冲的完整静态 RAM 占用。
+title: 实测体积与硬件性能基线
+description: GCC -Os 核心体积与完整静态 RAM 账本，以及 ESP32-S3（UART / USB FS）和 FRDM-MCXN947（USB HS）的实测吞吐、延迟与接入代码量。
 sidebar:
   order: 4
 ---
@@ -74,3 +74,36 @@ python3 benchmarks/footprint/footprint.py --no-digests --elf my_firmware.elf --s
 # 3. 对比两次改动前后的体积差异
 python3 benchmarks/footprint/compare.py before.json after.json
 ```
+
+---
+
+## 四、 实测 MCU 硬件吞吐、延迟与接入代码量
+
+以下数据来自统一对比基准套件 [`wirelink-bench`](https://github.com/starwey604/wirelink-bench) 的实机测量（Zephyr `37113ce25be4`，Wirelink `2d271a4dcfe5`，`repeat = 3`，MCU 侧均关闭堆内存 `CONFIG_HEAP_MEM_POOL_SIZE=0`）：
+
+### 1. USB Bulk 硬件实测（ESP32-S3 FS 12 Mbps & NXP FRDM-MCXN947 HS 480 Mbps）
+
+| 硬件平台与链路 | 实现方案 | Flash | RAM | S1 单步 RPC 吞吐 / p50 延迟 | MCU 单次请求 CPU | S3 大载荷下发 (1900 B) | S4 大载荷上报 (1900 B) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **ESP32-S3** (USB FS 12M) | `wirelink_usb_bulk` | 139,376 B | 52,964 B | **7,402.2 ops/s** (129.6 µs) | 86.5 µs | 961.1 KB/s | 957.6 KB/s |
+| **ESP32-S3** (USB FS 12M) | `nanopb_usb_bulk` | — | — | 6,522.3 ops/s | — | — | — |
+| **FRDM-MCXN947** (USB HS 480M) | `wirelink_usb_bulk` | 85,768 B | 42,823 B | **11,505.4 ops/s** (84.5 µs) | 82.5 µs | **16,966.4 KB/s** (4,572.0 ops/s) | **9,349.3 KB/s** (5,038.8 msg/s) |
+
+*(注：在 ESP32-S3 USB FS 流水线并发窗口 `S2 (win=4)` 下，`wirelink_usb_bulk` 吞吐达到 **11,962.8 ops/s**。)*
+
+### 2. ESP32-S3 双板硬件 UART（3 Mbps）
+
+| 实现方案 | 传输方式 | S1 单步 RPC 吞吐 | p50 延迟 | Client MCU CPU |
+| :--- | :--- | ---: | ---: | ---: |
+| **`wirelink_irq`** | Zephyr UART 中断 (`mode = "irq"`) | **4,741.5 ops/s** | **207.8 µs** | 50.9 µs |
+| **`wirelink_dma`** | Zephyr 异步 DMA (`mode = "dma"`) | 2,249.7 ops/s | 437.8 µs | — |
+
+### 3. 完整业务接入代码量（`S12` 源码行数 SLOC 统计）
+
+在实现同一套设备 RPC、遥测与流控语义时，`wirelink-bench` 统计的非空非注释 CMake/C/DTS/配置文件合计有效代码行数（不含工具生成文件）：
+
+| 物理链路 | 实现方案 | 接入代码量 (SLOC) |
+| :--- | :--- | ---: |
+| **UART** | `wirelink_irq` / `wirelink_dma` | **170 SLOC** / **179 SLOC** |
+| **USB** | `wirelink_usb_bulk` | **239 SLOC** |
+| **USB (手写/手拼对照组)** | `raw_usb_bulk` / `erpc_cdc` / `nanopb_usb_bulk` | 887 SLOC / 911 SLOC / 941 SLOC |

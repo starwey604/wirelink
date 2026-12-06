@@ -1,8 +1,8 @@
 // [docs:telemetry_schema]
-message Telemetry @id(10) {
+message JointState @id(10) {
   uint32 sample @id(1);
-  int32 temperature_centi_c @id(2);
+  int32 angle_cdeg @id(2);
 }
-node pub { send Telemetry; }
-node sub { recv Telemetry; }
+node arm { send JointState; }
+node dashboard { recv JointState; }
 // [/docs:telemetry_schema]

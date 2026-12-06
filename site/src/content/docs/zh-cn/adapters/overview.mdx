@@ -1,0 +1,129 @@
+---
+title: 适配器总览与 Zephyr 集成
+description: 各物理链路与传输适配器的职责边界，以及基于 Devicetree 和 wirelink_target_schema 的 Zephyr 中间件接入方式。
+sidebar:
+  order: 1
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定操作系统或硬件外设。**传输适配器（Adapter）** 把不同的物理链路包装成统一的 `wl_transport_t *`，让同一份 `.wl` 协议与业务回调可以在主机端和嵌入式端复用。
+
+## 一、 适配器与参数矩阵
+
+| 物理链路 | Zephyr 端（Devicetree） | 主机端 CMake (`TRANSPORT`) | 默认分帧 / 对齐策略 | 典型场景 |
+| :--- | :--- | :--- | :--- | :--- |
+| **UART / RS-485** | [`wirelink,uart`](/wirelink/zh-cn/adapters/uart/)（自动选 DMA 或 IRQ） | `TRANSPORT serial`（`Wirelink::serial`） | 自动推断 `cobs_crc16` | 板间串口、隔离 485、调试串口 |
+| **USB Vendor Bulk** | [`wirelink,usb-bulk`](/wirelink/zh-cn/adapters/usb-bulk/)（原生 USBD Bulk 类） | `TRANSPORT usb_bulk`（`Wirelink::usb`） | `native` + 512 字节 RX 对齐 | 高吞吐传感器回传、高速上位机控制 |
+| **UDP/IPv4** | [`wirelink,udp`](/wirelink/zh-cn/adapters/udp/)（原生 Zephyr Socket） | `TRANSPORT udp`（`Wirelink::udp`） | `native` | 以太网/Wi-Fi 控制器、本地双进程联调 |
+| **自定义总线（CAN / SPI）** | 通过 `wl_transport_ops_t` 或 `bind_sync` 接入 | 同左或 `TRANSPORT loopback` | 依链路选 `native` 或 `length16` | CAN-FD、SPI 从机、共享内存 IPC |
+
+对于自定义总线（如 CAN-FD 或片间 SPI），实现 [自定义驱动指南](/wirelink/zh-cn/how-to/custom-drivers/) 中的 `wl_transport_ops_t` 即可；`src/` 核心不会察觉底层链路差异。
+
+---
+
+## 二、 Zephyr 集成：Devicetree 驱动一切
+
+在 Zephyr 工程中，Wirelink 将底层适配器选型、缓冲区声明、USB 描述符与 Kconfig 依赖收口到了 Devicetree 与 CMake：
+
+- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）或 `WIRELINK_ZEPHYR_UDP`。
+- **CMake 自动推断分帧与对齐**：`wirelink_target_schema(app device.wl NODE device)` 会根据 Kconfig 自动为串口目标注入 `FRAMING cobs_crc16`，为纯 USB Bulk 目标注入 `RX_UNIT_ALIGN 512`。
+- **单头文件与 1 行绑定**：业务源码只需 `#include <wirelink/zephyr.h>`，通过 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 定义静态适配器，再以 `wl_zephyr_transport_dt(...)` 绑定并交给 `wl_zephyr_node_run()` 驱动。
+
+以下完整示例来自仓库 [`samples/zephyr/hello_device/`](https://github.com/starwey604/wirelink/tree/main/samples/zephyr/hello_device)，展示同一份 C 代码如何在 **UART DMA** 与 **USB Bulk** 之间零改动切换：
+
+<Tabs>
+  <TabItem label="1. 协议 (device.wl)">
+    `.wl` 中无需硬编码链路细节（如 `cobs_crc16`），由目标构建配置自动注入：
+
+    {/* [docs:zephyr_hello_schema] */}
+    ```wl
+    message MoveJointRequest @id(20) {
+      uint8 joint_id @id(1);
+      int32 target_cdeg @id(2);
+    }
+    message MoveJointResponse @id(21) { int32 applied_cdeg @id(1); }
+    rpc MoveJoint(MoveJointRequest) -> MoveJointResponse;
+    node arm { serve MoveJoint; }
+    ```
+    {/* [/docs:zephyr_hello_schema] */}
+  </TabItem>
+
+  <TabItem label="2. 构建脚本 (CMakeLists.txt)">
+    {/* [docs:zephyr_hello_cmake] */}
+    ```cmake
+    find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+    project(wirelink_hello_device)
+
+    wirelink_target_schema(app device.wl NODE arm)
+    target_sources(app PRIVATE src/main.c)
+    ```
+    {/* [/docs:zephyr_hello_cmake] */}
+  </TabItem>
+
+  <TabItem label="3. 固件主程序 (src/main.c)">
+    {/* [docs:zephyr_hello_main] */}
+    ```c
+    #include "device.h"
+    #include <wirelink/zephyr.h>
+
+    static arm_node_t arm;
+    WL_ZEPHYR_TRANSPORT_DT_DEFINE(link, DT_NODELABEL(wl_link));
+
+    int32_t arm_on_move_joint(arm_node_t *self,
+                              const move_joint_request_t *request,
+                              move_joint_response_t *response) {
+      (void)self;
+      if (request->joint_id >= 6U ||
+          request->target_cdeg < -18000 || request->target_cdeg > 18000)
+        return 1;
+      response->applied_cdeg = request->target_cdeg;
+      return 0;
+    }
+
+    int main(void) {
+      if (arm_bind(&arm, wl_zephyr_transport_dt(link)) != WL_OK) return 1;
+      return wl_zephyr_node_run(&arm.node, NULL, NULL) == WL_OK ? 0 : 1;
+    }
+    ```
+    {/* [/docs:zephyr_hello_main] */}
+  </TabItem>
+
+  <TabItem label="4a. UART Overlay">
+    绑定 `&uart1`（若该串口带 `dmas` 属性，Kconfig 自动启用异步 DMA 适配器，否则启用中断适配器）：
+
+    {/* [docs:zephyr_hello_uart_overlay] */}
+    ```dts
+    / {
+      wl_link: wirelink-uart {
+        compatible = "wirelink,uart";
+        uart = <&uart1>;
+      };
+    };
+    ```
+    {/* [/docs:zephyr_hello_uart_overlay] */}
+  </TabItem>
+
+  <TabItem label="4b. USB Bulk Overlay">
+    将同一个 `wl_link` 标签指向 `wirelink,usb-bulk`，即可在零代码改动下切换为原生 USB Bulk：
+
+    {/* [docs:zephyr_hello_usb_overlay] */}
+    ```dts
+    / {
+      wl_link: wirelink-usb {
+        compatible = "wirelink,usb-bulk";
+        product = "Wirelink Hello";
+      };
+    };
+    ```
+    {/* [/docs:zephyr_hello_usb_overlay] */}
+  </TabItem>
+</Tabs>
+
+---
+
+## 三、 按链路深入查阅
+
+- **[UART 适配器](/wirelink/zh-cn/adapters/uart/)**：`wirelink,uart` Devicetree 属性全表、DMA 与 IRQ 自动切换规则、编译期 FIFO 校验、裸机 `bind_sync` 接入以及主机端 `Wirelink::serial`。
+- **[USB Bulk 适配器](/wirelink/zh-cn/adapters/usb-bulk/)**：`wirelink,usb-bulk` 单一真相配置、512 字节 RX 对齐、`auto_enable` / `auto_recover` 断线自恢复与主机端 `Wirelink::usb`。
+- **[UDP 适配器](/wirelink/zh-cn/adapters/udp/)**：主机端 `Wirelink::udp`、Zephyr `wirelink,udp` 绑定、运行时动态对端覆盖与进程重启实例号规则。

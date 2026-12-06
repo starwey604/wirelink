@@ -1,6 +1,6 @@
 ---
-title: 03 数据建模：字符串、可选字段与多模块组合
-description: 使用有界 string<N>、bytes<N>、optional 与 import 编写真实业务协议，掌握零 malloc 回调中按值拷贝结构体的内存生命周期规则。
+title: 03 复杂数据类型与模块拆分
+description: 用有界 string<N>、bytes<N>、optional 与 import 构建机械臂控制板协议，掌握安全 setter 与零 malloc 按值拷贝规则。
 sidebar:
   order: 3
 ---
@@ -8,31 +8,32 @@ sidebar:
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import LessonHeader from '../../../../components/tutorial/LessonHeader.astro';
 import Challenge from '../../../../components/tutorial/Challenge.astro';
-import Checklist from '../../../../components/tutorial/Checklist.astro';
 import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro';
 
 <LessonHeader
   unit={3}
-  duration="7 分钟"
+  duration="5 分钟"
   examplePath="examples/02_device_info"
   goals={[
-    '使用有界 string<N> 与 bytes<N> 在零 malloc 前提下传输变长字符串与字节块',
-    '掌握接收回调中指针的生命周期：通过结构体按值赋值（saved = *response）安全保存数据',
-    '了解 optional、packed 数组与枚举，并用 import 将多个 .wl 模块组合进同一个节点',
+    '用 string<N> 与 bytes<N> 在编译期固定上界的前提下传输变长数据',
+    '使用生成的 <msg>_set_<field> 安全写入字符串，并通过 saved = *response 按值保留跨回调数据',
+    '使用 optional、packed 数组与 import 组合多模块机械臂协议',
   ]}
 />
 
-在嵌入式 C 开发中，一旦协议出现变长字符串（如设备名称、固件版本号）或二进制块（如传感器原始载荷），通常要解决两个问题：如何避免动态申请 `malloc/free`，以及如何在接收回调返回后安全保留解码结果。
+机械臂上电或连接上位机时，诊断工具 `inspector` 需要向机械臂控制板 `arm_board` 读取设备型号和固件版本。结构体里如果放 `char *` 指针就会引入 `malloc/free` 或悬空指针，Wirelink 通过 `<N>` 在编译期固定上界，把变长数组直接内联进 C 结构体。
 
-本课结合双进程示例 [`examples/02_device_info/`](https://github.com/starwey604/wirelink/tree/main/examples/02_device_info) 与多模块协议 [`examples/04_composed_services/`](https://github.com/starwey604/wirelink/tree/main/examples/04_composed_services)，介绍 Wirelink 的数据建模方式与回调生命周期规则。
+```mermaid
+flowchart LR
+  I["inspector (诊断端)"] -->|"InfoRequest"| B["arm_board (机械臂控制板)"]
+  B -->|"InfoResponse (name, firmware, query_count)"| I
+```
 
 ---
 
 ## 第一步：用 `string<N>` 定义有界字符串
 
-节点使用的消息需要具备编译期确定的最大字节长度，因此字符串和字节数组通过 `<N>` 指定上限（如 `string<31>`、`bytes<64>`）。编译器会将它们的存储直接内联在生成的 C 结构体中，不引入任何堆指针。
-
-对比 [`examples/02_device_info/device_info.wl`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/device_info.wl) 与生成的 C11 结构体：
+查看 [`examples/02_device_info/device_info.wl`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/device_info.wl) 与生成的 C11 结构体：
 
 <Tabs>
   <TabItem label="1. 协议定义 (device_info.wl)">
@@ -49,64 +50,69 @@ import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro
     }
 
     rpc GetInfo(InfoRequest) -> InfoResponse;
-    node info_client { call GetInfo; }
-    node info_server { serve GetInfo; }
+    node inspector { call GetInfo; }
+    node arm_board { serve GetInfo; }
     ```
     {/* [/docs:device_info_schema] */}
   </TabItem>
 
-  <TabItem label="2. 生成的 C11 结构体与安全 Setter">
-    生成的 `info_response_t` 不含外部指针，字符串字节数组直接内联在结构体内部：
+  <TabItem label="2. 生成结构体与安全 Setter">
+    字符串直接内联在结构体里，无外部堆指针，并自动生成边界检查 setter：
 
     ```c
     struct info_response {
       struct {
         size_t length;
-        char data[32]; /* string<31> 分配 31 + 1 字节，解码后末尾自动补 '\0' */
+        char data[32]; /* string<31> 自动留出 '\0' 位置 */
       } name;
       struct {
         size_t length;
-        char data[16]; /* string<15> 分配 15 + 1 字节 */
+        char data[16]; /* string<15> 自动留出 '\0' 位置 */
       } firmware;
       uint32_t query_count;
     };
 
-    /* 生成的辅助 setter：校验长度不超过上限、复制内容并补 '\0'，超长返回 false */
+    /* 校验 strlen(value) <= 上限，复制字节并补 '\0'；超限返回 false */
     bool info_response_set_name(info_response_t *msg, const char *value);
     bool info_response_set_firmware(info_response_t *msg, const char *value);
     ```
   </TabItem>
 </Tabs>
 
-### 常用数据类型速览
+### 常用数据类型对照
 
-除整数与 `string<N>` 外，`.wl` 还支持以下常用类型（完整列表见[.wl 协议语法手册](/wirelink/zh-cn/concepts/schema-language/)）：
+| 数据类型 | `.wl` 写法 | 生成的 C11 成员 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **有界 UTF-8 字符串** | `string<31> name @id(1);` | `struct { size_t length; char data[32]; }` | 线缆只传实际 `length` 字节；解码校 UTF-8 并自动补 `'\0'` |
+| **有界字节块** | `bytes<64> payload @id(2);` | `struct { size_t length; uint8_t data[64]; }` | 任意二进制载荷，配套 `<msg>_set_payload(msg, ptr, len)` |
+| **定长紧凑数组** | `packed float32 accel[3] @id(3);` | `float accel[3];` | 无每元素 Tag 开销 |
+| **枚举** | `enum Mode @id(1) { IDLE = 0; RUN = 1; }` | 强类型 C `enum` | 解码自动拒绝未定义枚举值 |
+| **可选字段** | `optional int32 temp @id(4);` | `bool has_temp;` + `int32_t temp;` | 未传时 `has_temp == false`，用于协议升级兼容 |
 
-| 数据类型 | `.wl` 写法 | 生成的 C11 成员 |
-| :--- | :--- | :--- |
-| **有界 UTF-8 字符串** | `string<31> name @id(1);` | `struct { size_t length; char data[32]; }`（线缆只传实际 `length` 字节，解码后补 `'\0'`） |
-| **有界原始字节块** | `bytes<64> payload @id(2);` | `struct { size_t length; uint8_t data[64]; }`（可放任意二进制载荷） |
-| **定长紧凑数组** | `packed float32 accel[3] @id(3);` | `float accel[3];` |
-| **枚举类型** | `enum Mode @id(1) { IDLE = 0; RUN = 1; }` | 强类型 C `enum`，解码自动拒绝未定义枚举值 |
-| **可选字段** | `optional int32 temp @id(4);` | `bool has_temp;` + `int32_t temp;`（未传时 `has_temp` 为 `false`，便于协议向后兼容） |
+*(完整语法与 `reserved` / `[default = ...]` 细节见[.wl 协议语法手册](/wirelink/zh-cn/concepts/schema-language/)。)*
 
 ---
 
-## 第二步：服务端写入字符串与客户端按值拷贝
+## 第二步：安全写入与按值拷贝
 
-由于 `info_response_t` 中的字符串是内联定长数组而非外部指针，在接收回调中直接执行结构体赋值 **`saved = *response;`** 即可完整深拷贝所有字段（包含全部字符串内容）。
+由于字符串数组直接内嵌在结构体内部：
+1. **控制板端（`arm_board`）** 无需手写 `memcpy` 和数长度，直接调用 `info_response_set_name(...)`（超长字符串返回 `false`，绝不越界写）。
+2. **诊断端（`inspector`）** 只需执行 **`saved = *response;`** 即可把全部字段与内联字符串深拷贝出来，即使随后关闭节点，副本依然可用。
 
 <Tabs>
-  <TabItem label="1. 服务端填写响应 (server.c)">
-    在 [`examples/02_device_info/server.c`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/server.c) 中，服务端通过 `self->node.user` 取出上下文计数并填写响应（这里展示了允许内嵌 `'\0'` 的定长 UTF-8 写法；普通 C 字符串也可直接调用 `info_response_set_name`）：
+  <TabItem label="1. 控制板安全写入 (server.c)">
+    通过 `self->node.user` 读取查询计数器，并用生成的 setter 填写铭牌（[`examples/02_device_info/server.c`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/server.c)）：
 
     {/* [docs:device_info_server] */}
-    ```c
-    int32_t info_server_on_get_info(info_server_node_t *self, const info_request_t *request, info_response_t *response) {
+    ```c title="examples/02_device_info/server.c" {5,7-8}
+    int32_t arm_board_on_get_info(arm_board_node_t *self,
+                                  const info_request_t *request,
+                                  info_response_t *response) {
       (void)request;
       unsigned *queries = self->node.user;
-      response->name.length = 11; memcpy(response->name.data, "workbench\0x", 11);
-      response->firmware.length = 6; memcpy(response->firmware.data, "0.0.99", 6);
+      /* Generated bounds-checked setters for string<N> fields. */
+      if (!info_response_set_name(response, "arm-mk1") ||
+          !info_response_set_firmware(response, "0.2.0")) return 1;
       response->query_count = ++*queries;
       return 0;
     }
@@ -114,14 +120,16 @@ import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro
     {/* [/docs:device_info_server] */}
   </TabItem>
 
-  <TabItem label="2. 客户端回调按值拷贝 (client.c)">
-    在 [`examples/02_device_info/client.c`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/client.c) 中，`done` 回调将 `*response` 整体拷贝到静态变量 `saved`，而不是保存 `response` 指针：
+  <TabItem label="2. 诊断端按值拷贝 (client.c)">
+    在 [`examples/02_device_info/client.c`](https://github.com/starwey604/wirelink/blob/main/examples/02_device_info/client.c) 中，回调直接拷贝结构体：
 
     {/* [docs:device_info_done] */}
-    ```c
-    static void done(info_client_node_t *self, wl_rpc_result_t outcome, const info_response_t *response) {
+    ```c title="examples/02_device_info/client.c" {6}
+    static void done(inspector_node_t *self, wl_rpc_result_t outcome,
+                     const info_response_t *response) {
       (void)self;
       result = outcome;
+      /* Copy by value: string<N> buffers are inline inside the struct. */
       if (response != NULL) saved = *response;
       ++completed;
     }
@@ -129,16 +137,17 @@ import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro
     {/* [/docs:device_info_done] */}
   </TabItem>
 
-  <TabItem label="3. 客户端发起调用 (client.c)">
-    客户端发出空请求 `InfoRequest` 并推进主循环直到回调完成；即使随后关闭节点，先前拷贝到 `saved` 中的字符串与 `query_count` 依然完好可用：
-
+  <TabItem label="3. 诊断端发起调用 (client.c)">
     {/* [docs:device_info_client] */}
-    ```c
-    static wl_err_t read_device_info(info_client_node_t *client) {
+    ```c title="examples/02_device_info/client.c" {4-5,8}
+    static wl_err_t read_device_info(inspector_node_t *inspector) {
       const wl_clock_t clock = example_clock();
-      wl_err_t error = info_client_call_get_info(client, &(info_request_t){0}, done);
+      /* 1. Enqueue GetInfo RPC (empty request struct). */
+      wl_err_t error =
+          inspector_call_get_info(inspector, &(info_request_t){0}, done);
+      /* 2. Drive the node until done() runs. */
       while (error == WL_OK && example_running() && !completed)
-        error = wl_node_poll(&client->node, clock, 100U);
+        error = wl_node_poll(&inspector->node, clock, 100U);
       return completed || error != WL_OK ? error : WL_ERR_CANCELLED;
     }
     ```
@@ -146,45 +155,41 @@ import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro
   </TabItem>
 </Tabs>
 
-<Aside type="caution" title="回调中的指针生命周期规则">
-- 无论是单向消息的 `const <msg>_t *message`，还是 RPC 的 `const <resp>_t *response`，指针所指向的内部解码缓冲区**仅在当前回调函数返回前有效**。
-- **不要保存指针**（如 `cached_ptr = response;` 或 `cached_str = response->name.data;`）。
-- **应按值拷贝**（如 `saved = *response;`），所有内联字符串和字节数组会随结构体一并安全复制。
+<Aside type="caution" title="回调指针的有效期">
+- `on_<msg>` 与完成回调中的 `response` 指向节点内部解码槽，**仅在本次回调返回前有效**。
+- 不要保存内部指针（如 `cached = response->name.data;`）。
+- 按值赋值 **`saved = *response;`** 即可连同内联数组安全保留；解码器保证以 `\0` 结尾，可直接 `printf("%s", saved.name.data)`。
 </Aside>
 
 ---
 
-## 第三步：运行双进程示例
-
-构建并在两个终端分别运行 [`examples/02_device_info/`](https://github.com/starwey604/wirelink/tree/main/examples/02_device_info)（默认端口 `50006` 与 `50005`）：
+## 第三步：运行示例
 
 ```sh
 cmake --build build/examples --target device_info_server device_info_client
 ```
 
 ```sh
-# 终端 1：启动设备信息服务端
+# 终端 1：启动机械臂控制板端
 ./build/examples/examples/02_device_info/device_info_server
 ```
 
 ```sh
-# 终端 2：运行查询客户端（可多次运行观察 query_count 递增）
+# 终端 2：运行诊断客户端（重复运行可观察 query_count 递增）
 ./build/examples/examples/02_device_info/device_info_client
 ```
 
-客户端在关闭节点后打印已按值保存的字段：
+客户端输出：
 
 ```text
-name=workbenchx firmware=0.0.99 query_count=1
+name=arm-mk1 firmware=0.2.0 query_count=1
 ```
 
 ---
 
-## 第四步：用 `import` 将多模块组合到同一个节点
+## 第四步：用 `import` 组合多模块协议
 
-当设备同时包含多个子系统（如机械臂控制、传感器遥测、固件升级）时，不必把所有消息塞进同一个 `.wl` 文件。可以在各子文件中分别定义各自的 `message` 与 `rpc`，再在顶层产品文件中用 `import` 组合进一个或多个 `node`。
-
-查看 [`examples/04_composed_services/product.wl`](https://github.com/starwey604/wirelink/blob/main/examples/04_composed_services/product.wl)：
+真实机器人通常把机械臂控制（`arm.wl`）与固件升级（`upgrade.wl`）拆分成独立文件，再在顶层产品文件中用 `import` 组合到同一个节点（[`examples/04_composed_services/product.wl`](https://github.com/starwey604/wirelink/blob/main/examples/04_composed_services/product.wl)）：
 
 {/* [docs:composed_product_schema] */}
 ```wl
@@ -202,54 +207,41 @@ node product {
 ```
 {/* [/docs:composed_product_schema] */}
 
-使用 CMake 的 `wirelink_wlc_generate` 时，构建系统会自动调用 `wlc dependencies` 追踪所有被 `import` 的文件——只要任意子文件修改，下次构建都会自动重新生成 C 代码。
+使用 CMake 的 **`wirelink_target_schema`** 时，构建系统会自动调用 `wlc dependencies` 追踪全部传递导入的 `.wl` 文件：任意子文件修改都会在下一次构建时触发重新生成。
 
 <Challenge
-  title="检查理解：为什么 string<31> 可以用 saved = *response 安全跨回调保存？"
-  prompt="在 C 语言中，如果结构体里存的是 const char *name，直接执行 saved = *response 通常会导致悬空指针；为什么 Wirelink 生成的 info_response_t 可以直接按值赋值？"
+  title="设计细节：为什么 string<31> 能用 saved = *response 跨回调保存？"
+  prompt="普通 C 结构体如果成员是 const char *name，执行 *saved = *response 往往会留下悬空指针；为什么 info_response_t 可以直接结构体赋值？"
 >
-  因为 Wirelink 为 `string<31>` 生成的成员不是 `const char *` 指针，而是直接内嵌在结构体内部的定长数组 `char data[32]` 和长度字段 `size_t length`。执行 `saved = *response;` 时，C 编译器会按值将数组里的全部字节一起拷贝到目标结构体，不依赖任何临时缓冲或堆内存。
+  因为 `string<31>` 生成的是内嵌定长数组 `char data[32]` 与 `size_t length`，不包含任何外部指针。C 结构体的按值赋值会逐字节复制整个 `data` 数组到目标结构体，节点随后复用或关闭接收槽也不会影响副本。
 </Challenge>
 
 ---
 
-## 小测验
+## 概念自检
 
 <MultipleChoice
   id="lesson-03-lifetime"
-  question="在 info_client 的完成回调 done(self, outcome, response) 中，希望在回调返回后继续使用收到的设备名称与版本号，以下哪种做法正确？"
-  checkLabel="检查答案"
+  question="在 inspector 的完成回调 done(self, outcome, response) 中，希望在节点关闭后继续使用收到的 name 与 firmware，哪种写法正确？"
+  checkLabel="核对答案"
   emptyFeedback="请先选择一个选项。"
   choices={[
   {
-    "label": "检查 outcome.outcome == WL_RPC_SUCCESS && response != NULL 后，按值拷贝整个结构体：saved = *response;。",
+    "label": "确认 outcome.outcome == WL_RPC_SUCCESS && response != NULL 后，执行 saved = *response; 按值拷贝。",
     "correct": true,
-    "feedback": "正确。字符串和字节数组内联在结构体内部，按值拷贝即可完整保留数据，即使后续关闭节点依然有效。"
+    "feedback": "正确。所有字符串和字节块都内联在结构体里，按值拷贝即可彻底脱离节点生命周期。"
   },
   {
     "label": "保存字符串指针：static const char *cached_name = response->name.data;。",
     "correct": false,
-    "feedback": "不安全。回调返回后底层解码缓冲区会被后续帧复用，保存内部指针会导致悬空引用或内容被覆盖。"
+    "feedback": "不安全。回调返回后解码缓冲会被下一帧复用，保留内部指针会被覆盖。"
   },
   {
-    "label": "在回调里调用 free(response) 防止内存泄漏。",
+    "label": "在回调里调用 free(response) 释放解码缓冲。",
     "correct": false,
-    "feedback": "Wirelink 核心不使用 malloc/free，response 指向的是节点内部的静态缓冲，切勿对其调用 free。"
+    "feedback": "Wirelink 不使用堆内存，response 指向节点内置静态槽，切勿 free。"
   }
 ]}
 />
 
-<Checklist
-  id="checklist-03"
-  title="本课检查清单"
-  progressTemplate="已完成 {done} / {total} 项"
-  items={[
-    "能够使用 string<N>、bytes<N>、optional、packed 数组与枚举定义业务消息。",
-    "理解回调中的指针仅在回调期间有效，掌握通过结构体按值拷贝保存数据的做法。",
-    "知道如何用 import 将多个子模块的 .wl 文件组合到同一个产品节点中。"
-  ]}
-/>
-
-当通信从单次请求走向真实负载时，很快会遇到多路并发请求、耗时硬件操作、发送队列满（`WL_ERR_WOULD_BLOCK`）以及自定义超时与取消。下一课将集中讲解这些运行时控制与架构组合模式。
-
-下一课：[04 并发调用、背压流控与长任务模式 →](/wirelink/zh-cn/learn/04-concurrency-and-patterns/)
+下一篇：[04 并发调用、取消与长任务 →](/wirelink/zh-cn/learn/04-concurrency-and-patterns/)

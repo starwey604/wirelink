@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* [docs:zephyr_hello_usb_overlay] */
+/ {
+  wl_link: wirelink-usb {
+    compatible = "wirelink,usb-bulk";
+    product = "Wirelink Hello";
+  };
+};
+/* [/docs:zephyr_hello_usb_overlay] */

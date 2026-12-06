@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: Minimal Wirelink generated Zephyr RPC node
+  description: Single C application switched between UART DMA and USB Bulk by Devicetree overlay
+common:
+  build_only: true
+  platform_allow:
+    - esp32s3_devkitc/esp32s3/procpu
+tests:
+  sample.wirelink.hello_device.uart:
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/esp32s3_devkitc_esp32s3_procpu.overlay
+  sample.wirelink.hello_device.usb:
+    extra_args:
+      - DTC_OVERLAY_FILE=usb.overlay

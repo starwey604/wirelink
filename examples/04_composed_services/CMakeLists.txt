@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-wirelink_wlc_generate(TARGET composed_protocol SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/product.wl"
-  NODE product)
 add_executable(wirelink_composed_services main.c)
 target_include_directories(wirelink_composed_services PRIVATE ../common)
-target_link_libraries(wirelink_composed_services PRIVATE composed_protocol Wirelink::packet_loopback)
+wirelink_target_schema(wirelink_composed_services product.wl NODE product TRANSPORT loopback
+  PROTOCOL_TARGET composed_protocol)
 wl_warnings(wirelink_composed_services PRIVATE -Wall -Wextra -Wpedantic -Werror)
 if(_wl_build_tests)
   add_test(NAME wirelink_composed_services COMMAND wirelink_composed_services)

@@ -87,14 +87,14 @@ bool ok_bytes = packet_set_payload(&pkt, raw_adc_bytes, sizeof(raw_adc_bytes));
 
 {/* [docs:calculator_schema] */}
 ```wl
-message AddRequest @id(20) {
-  int32 left @id(1);
-  int32 right @id(2);
+message MoveJointRequest @id(20) {
+  uint8 joint_id @id(1);
+  int32 target_cdeg @id(2);
 }
-message AddResponse @id(21) { int32 sum @id(1); }
-rpc Add(AddRequest) -> AddResponse;
-node client { call Add; }
-node server { serve Add; }
+message MoveJointResponse @id(21) { int32 applied_cdeg @id(1); }
+rpc MoveJoint(MoveJointRequest) -> MoveJointResponse;
+node controller { call MoveJoint; }
+node arm { serve MoveJoint; }
 ```
 {/* [/docs:calculator_schema] */}
 

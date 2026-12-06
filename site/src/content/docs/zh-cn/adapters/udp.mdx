@@ -1,0 +1,141 @@
+---
+title: UDP 适配器
+description: 桌面主机端 Wirelink::udp、Zephyr 原生 IPv4 Socket wirelink,udp，以及进程重启实例号规则。
+sidebar:
+  order: 4
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+UDP 数据报天然带有包边界，既可以用于局域网内的设备调试，也是在开发机上同时运行上下位机联调最快捷的物理通道。主机端与 Zephyr 端均默认采用 **`framing = native`**。
+
+---
+
+## 一、 主机端适配器：`Wirelink::udp`（`<wirelink/udp.h>`）
+
+在启用 C 与 CXX 的主机 CMake 工程中，传入 `TRANSPORT udp` 即可自动链接 `Wirelink::udp`：
+
+```cmake
+find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)
+add_executable(host_udp_client main.c)
+wirelink_target_schema(host_udp_client app.wl NODE client TRANSPORT udp)
+```
+
+C 侧的打开、绑定与关闭流程与传输介质正交：
+
+<Tabs>
+  <TabItem label="打开并绑定固定对端">
+    ```c
+    wl_udp_config_t config = {
+      .bind_address = "127.0.0.1", .bind_port = 50004,
+      .peer_address = "127.0.0.1", .peer_port = 50003,
+    };
+    wl_udp_t *udp = NULL;
+    if (wl_udp_open(&udp, &config, NULL) != WL_OK) return 1;
+    if (server_bind(&server, wl_udp_transport(udp)) != WL_OK) {
+      wl_udp_close(udp);
+      return 1;
+    }
+    ```
+  </TabItem>
+
+  <TabItem label="常用辅助接口">
+    | 函数 | 职责 |
+    | :--- | :--- |
+    | **`wl_udp_open(&udp, &config, &os_err)`** | 创建并绑定 UDP 套接字；`bind_port = 0` 时由系统分配临时端口。 |
+    | **`wl_udp_transport(udp)`** | 返回供 `<node>_bind` 使用的 `wl_transport_t *`。 |
+    | **`wl_udp_local_port(udp)`** | 查询实际绑定的本地 UDP 端口号。 |
+    | **`wl_udp_set_peer(udp, addr, port)`** | 动态切换对端 IPv4 与端口（绑定节点前后均可调用）。 |
+    | **`wl_udp_stats(udp)`** | 查询收发报文数、拒绝计数与系统错误计数。 |
+    | **`wl_udp_close(udp)`** | 必须在 `wl_node_close` 返回 `WL_OK`（`wl_node_quiescent` 为真）后调用。 |
+  </TabItem>
+
+  <TabItem label="完整服务端 main() 示例">
+    {/* [docs:calculator_udp_server] */}
+    ```c title="examples/01_rpc/server.c" {11-12,24,31,33}
+    int main(int argc, char **argv) {
+      static arm_node_t arm;
+
+      /* 1. Open host UDP transport and bind the generated node. */
+      wl_udp_config_t config = {
+        .bind_address = "127.0.0.1", .bind_port = 50004,
+        .peer_address = "127.0.0.1", .peer_port = 50003
+      };
+      if (!example_udp_args(argc, argv, &config)) return 1;
+      wl_udp_t *udp = NULL;
+      if (wl_udp_open(&udp, &config, NULL) != WL_OK) return 1;
+      if (arm_bind(&arm, wl_udp_transport(udp)) != WL_OK) {
+        wl_udp_close(udp);
+        return 1;
+      }
+
+      /* 2. Poll the node to receive requests and invoke arm_on_move_joint. */
+      example_install_signals();
+      puts("Arm server ready");
+      fflush(stdout);
+      int status = 0;
+      const wl_clock_t clock = example_clock();
+      while (example_running()) {
+        if (wl_node_poll(&arm.node, clock, 100U) != WL_OK) {
+          status = 1;
+          break;
+        }
+      }
+
+      /* 3. Drain and close the node before closing the transport. */
+      if (wl_node_close(&arm.node, example_now_ms()) != WL_OK)
+        status = 1;
+      wl_udp_close(udp);
+      return status;
+    }
+    ```
+    {/* [/docs:calculator_udp_server] */}
+  </TabItem>
+</Tabs>
+
+---
+
+## 二、 Zephyr 端：`wirelink,udp` Devicetree 绑定
+
+在具备以太网或 Wi-Fi 的 Zephyr 工程中，声明 `compatible = "wirelink,udp"` 节点即可自动启用 `CONFIG_WIRELINK_ZEPHYR_UDP` 与 `ZVFS_EVENTFD` 零拷贝唤醒支持：
+
+```dts
+/ {
+  wl_udp: wirelink-udp {
+    compatible = "wirelink,udp";
+    local-port = <50008>;
+    peer-addr = "192.0.2.2";
+    peer-port = <50007>;
+  };
+};
+```
+
+如果编译期不知道上位机 IP（例如 DHCP 后由配置或广播得知），可省略 `peer-addr` 属性，在绑定前向 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 生成的 `config` 写入运行期地址：
+
+```c
+WL_ZEPHYR_TRANSPORT_DT_DEFINE(net, DT_NODELABEL(wl_udp));
+
+void start_network_node(const char *host_ipv4) {
+  net.config.peer_addr = host_ipv4;
+  server_bind(&server, wl_zephyr_transport_dt(net));
+}
+```
+
+### 全部 Devicetree 属性参考
+
+| 属性名 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **`local-port`** | `int` | *必选* | 本地绑定端口（`0 .. 65535`，`0` 表示系统分配临时端口）。 |
+| **`peer-addr`** | `string` | *(可选)* | 固定对端数字 IPv4 地址；若省略则必须在调用 `wl_zephyr_transport_dt` 前在 `config.peer_addr` 指定。 |
+| **`peer-port`** | `int` | `0` | 对端端口号（`0 .. 65535`）。 |
+| **`service-budget`** | `int` | `8` | 每次 `service()` 步进最多读取的 UDP 报文数（`1 .. 16`）。 |
+| **`retry-ms`** | `int` | `0` | 暂态写忙后的重试间隔（毫秒）；`0` 使用适配器默认 1 ms。 |
+
+---
+
+## 三、 会话实例号（`instance`）与进程/板卡重启
+
+每条 RPC 子头都携带 32 位 `session` 实例号，用于在同一个 IP/端口下隔离设备重启或上位机脚本多次运行发出的新旧请求：
+
+- **`<node>_bind`（默认）**：自动使用进程内单调递增的实例号（同一次进程运行期间不会与历史 `bind` 冲突）。
+- **`<node>_bind_instance(&node, instance, transport)`**：当你的工具或固件会在**同一个本地端口上频繁重启进程**（如自动化测试连续启动三次客户端脚本连接同一个长期运行的服务端，参考 [`examples/05_zephyr_udp/`](https://github.com/starwey604/wirelink/tree/main/examples/05_zephyr_udp)）时，从 `wl_platform_environment().session` 获取带熵源的新实例号传入，防止新进程撞上旧进程的 `session` 号。

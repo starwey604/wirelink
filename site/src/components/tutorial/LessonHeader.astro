@@ -9,7 +9,7 @@ interface Props {
 
 const {
   unit,
-  totalUnits = 6,
+  totalUnits = 5,
   duration = '5 ~ 8 分钟',
   examplePath,
   goals,
@@ -20,18 +20,18 @@ const githubUrl = examplePath
   : undefined;
 ---
 
-<aside class="lesson-header not-content" aria-label="本课导览">
+<aside class="lesson-header not-content" aria-label="本篇导览">
   <div class="lesson-meta">
-    <span class="lesson-badge">第 {String(unit).padStart(2, '0')} 课 / 共 {totalUnits} 课</span>
-    <span class="lesson-duration">⏱ 预计阅读与实操：{duration}</span>
+    <span class="lesson-badge">第 {String(unit).padStart(2, '0')} 篇 / 共 {totalUnits} 篇</span>
+    <span class="lesson-duration">阅读与实操：约 {duration}</span>
     {githubUrl && (
       <a class="lesson-source" href={githubUrl} target="_blank" rel="noopener noreferrer">
-        📂 配套源码：<code>{examplePath}</code> ↗
+        配套源码：<code>{examplePath}</code> ↗
       </a>
     )}
   </div>
   <div class="lesson-goals">
-    <p class="goals-title">🎯 完成本课后，你将掌握：</p>
+    <p class="goals-title">本篇涵盖</p>
     <ul>
       {goals.map((goal) => (
         <li>{goal}</li>

@@ -2,13 +2,13 @@
 
 [返回仓库首页](../README.md) · [English](README-en.md) · [WLC 编译器与 Schema 手册](../wlc/README.md) · [在线交互式教程站点 (`site/`)](../site/)
 
-本目录收录了 Wirelink 的核心工程文档。如果你是第一次接触 Wirelink，推荐先阅读仓库首页的 **[三步打通上下位机通信](../README.md)** 或浏览 [`site/`](../site/) 下的 **6 节渐进式实战课程**。
+本目录收录了 Wirelink 的核心工程文档。如果你是第一次接触 Wirelink，推荐先阅读仓库首页的 **[三步打通上下位机通信](../README.md)** 或浏览 [`site/`](../site/) 下的 **5 篇实践教程**与 **传输适配器文档**。
 
 | 核心文档 | 适合谁读？ | 你能在这里查到什么？ |
 | :--- | :--- | :--- |
 | **[WLC 与 Schema 语言指南](../wlc/README.md)** | 应用与固件开发者 | `.wl` 类型系统、有界字符串 `string<N>`、可选字段 `optional`、`node` 配置、生成的 C11 函数签名与 CMake 集成 |
 | **[传输层驱动移植指南](porting-adapters.md)** | MCU 驱动 / BSP 工程师 | 同步发送函数、串口 `rx_feed` 留尾规则和异步零拷贝 DMA 租约 |
-| **[Wire v2 二进制编码规范](wire-format.md)** | 协议调试、抓包分析者 | 4B 小端帧头、8/12B RPC 子头、Schema-v1 TLV / Positional-v1 与 COBS+CRC16 字节级布局 |
+| **[二进制线协议规范](wire-format.md)** | 协议调试、抓包分析者 | 4B 小端帧头、8/12B RPC 子头、Schema-v1 TLV / Positional-v1 与 COBS+CRC16 字节级布局 |
 | **[开发与验证指南](development.md)** | 核心贡献者、CI 维护者 | 仓库模块红线、CMake / Cargo / Zephyr Twister / Fuzz / 静态 RAM 体积测算与全量测试命令 |
 
 ---
@@ -32,20 +32,21 @@
 
 <!-- [docs:telemetry_schema] -->
 ```wl
-message Telemetry @id(10) {
+message JointState @id(10) {
   uint32 sample @id(1);
-  int32 temperature_centi_c @id(2);
+  int32 angle_cdeg @id(2);
 }
-node pub { send Telemetry; }
-node sub { recv Telemetry; }
+node arm { send JointState; }
+node dashboard { recv JointState; }
 ```
 <!-- [/docs:telemetry_schema] -->
 
-发布端通过 `pub_bind` 接入 UDP，订阅端在 `sub_on_telemetry` 中使用解码后的结构体。
+机械臂端通过 `arm_bind` 接入 UDP，监控面板在 `dashboard_on_joint_state` 中使用解码后的结构体。
 
 <!-- [docs:telemetry_tx_write] -->
 ```c
-static wl_udp_t *open_publisher(int argc, char **argv) {
+static wl_udp_t *open_arm(int argc, char **argv) {
+  /* 1. Open host UDP transport (127.0.0.1:50001 -> :50002). */
   wl_udp_config_t config = {
     .bind_address = "127.0.0.1", .bind_port = 50001,
     .peer_address = "127.0.0.1", .peer_port = 50002
@@ -53,7 +54,9 @@ static wl_udp_t *open_publisher(int argc, char **argv) {
   if (!example_udp_args(argc, argv, &config)) return NULL;
   wl_udp_t *udp = NULL;
   if (wl_udp_open(&udp, &config, NULL) != WL_OK) return NULL;
-  if (pub_bind(&publisher, wl_udp_transport(udp)) != WL_OK) {
+
+  /* 2. Bind generated arm node to the transport. */
+  if (arm_bind(&arm, wl_udp_transport(udp)) != WL_OK) {
     wl_udp_close(udp);
     return NULL;
   }
@@ -65,10 +68,11 @@ static wl_udp_t *open_publisher(int argc, char **argv) {
 
 <!-- [docs:telemetry_receive] -->
 ```c
-void sub_on_telemetry(sub_node_t *self, const telemetry_t *message) {
+void dashboard_on_joint_state(dashboard_node_t *self,
+                              const joint_state_t *state) {
   (void)self;
-  printf("sample=%" PRIu32 " temperature_centi_c=%" PRId32 "\n",
-         message->sample, message->temperature_centi_c);
+  printf("sample=%" PRIu32 " angle=%.2f deg\n",
+         state->sample, (double)state->angle_cdeg / 100.0);
   fflush(stdout);
 }
 ```

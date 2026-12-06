@@ -56,8 +56,8 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
     在单元测试或本地回环程序中，如果同一个可执行文件同时包含 `client` 和 `server`，使用 `ALL_NODES`：
 
     ```cmake
-    add_executable(calculator_demo main.c)
-    wirelink_target_schema(calculator_demo calculator.wl ALL_NODES TRANSPORT loopback)
+    add_executable(arm_demo main.c)
+    wirelink_target_schema(arm_demo arm_control.wl ALL_NODES TRANSPORT loopback)
     ```
   </TabItem>
 

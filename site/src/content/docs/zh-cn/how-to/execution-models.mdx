@@ -49,6 +49,37 @@ for (;;) {
 
 等待上限为 `0U` 时，poll 跳过等待，只读取一次时钟并步进。需要在步进与等待之间处理应用定时器时，可显式调用 `wl_node_step`，处理定时器后重新读取时钟，再调用 `wl_node_wait`。
 
+下面是一个同时响应 RPC 并每 20 ms 主动发送遥测的完整混合循环（[`examples/05_zephyr_udp/server.c`](https://github.com/starwey604/wirelink/blob/main/examples/05_zephyr_udp/server.c)），核心的 3 处 Wirelink 调用已高亮：
+
+{/* [docs:udp_server_loop] */}
+```c title="examples/05_zephyr_udp/server.c" {4,9,20}
+while (example_running()) {
+  /* 1. Wirelink: process incoming RPCs and TX completions first. */
+  uint32_t now = example_now_ms();
+  if (wl_node_step(&server.node, now) != WL_OK) { status = 1; break; }
+
+  /* 2. Wirelink: enqueue periodic telemetry (skip if slot busy). */
+  if ((int32_t)(now - due) >= 0) {
+    telemetry_t sample = {.sample = ++sequence};
+    const wl_err_t error = udp_server_send_telemetry(&server, &sample);
+    if (error != WL_OK && error != WL_ERR_WOULD_BLOCK) {
+      status = 1;
+      break;
+    }
+    due = now + 20;
+  }
+
+  /* 3. Wirelink: resample clock, then wait up to next telemetry. */
+  now = example_now_ms();
+  uint32_t wait = (int32_t)(due - now) > 0 ? due - now : 0;
+  if (wl_node_wait(&server.node, now, wait) != WL_OK) {
+    status = 1;
+    break;
+  }
+}
+```
+{/* [/docs:udp_server_loop] */}
+
 - **锁存唤醒（Latched Wake）**：驱动在 `notify` 中通过信号量或锁存事件唤醒 Owner，确保在进入 `wait` 之前到达的通知不会丢失。
 - **自动收敛等待上限**：若节点已有可执行事件，`wl_node_wait` 立即返回 `WL_OK`；否则等待时长自动取 `max_wait_ms`、最早的 RPC 截止时间与驱动自身截止时间三者的最小值。若传输未提供 `wait`（例如裸机同步绑定），`wl_node_wait` 直接返回 `WL_OK`。
 

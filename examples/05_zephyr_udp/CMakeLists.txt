@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 foreach(role client server)
-  wirelink_wlc_generate(TARGET udp_${role}_protocol SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/udp_demo.wl"
-    NODE udp_${role})
   add_executable(udp_peer_${role} ${role}.c)
-  target_link_libraries(udp_peer_${role} PRIVATE udp_${role}_protocol wirelink_tutorial_host)
+  wirelink_target_schema(udp_peer_${role} udp_demo.wl NODE udp_${role} TRANSPORT udp)
+  target_link_libraries(udp_peer_${role} PRIVATE wirelink_tutorial_host)
   wl_warnings(udp_peer_${role} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
 if(_wl_build_tests AND Python3_Interpreter_FOUND)

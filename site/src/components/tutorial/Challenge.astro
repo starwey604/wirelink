@@ -6,15 +6,15 @@ interface Props {
 }
 
 const {
-  title = '动手思考 / 微挑战',
+  title = '设计细节',
   prompt,
-  answerTitle = '点击展开解析与答案',
+  answerTitle = '查看解析',
 } = Astro.props;
 ---
 
 <section class="challenge">
   <div class="challenge-header">
-    <span class="challenge-tag">🧪 {title}</span>
+    <span class="challenge-tag">{title}</span>
     <p class="challenge-prompt">{prompt}</p>
   </div>
   <details class="challenge-details">
@@ -29,9 +29,10 @@ const {
   .challenge {
     margin-block: 1.5rem;
     padding: 1.15rem 1.25rem;
-    border: 1px dashed var(--sl-color-accent);
+    border: 1px solid var(--sl-color-gray-5);
+    border-left: 3px solid var(--sl-color-accent);
     border-radius: 0.4rem;
-    background: color-mix(in srgb, var(--sl-color-accent-low) 28%, transparent);
+    background: color-mix(in srgb, var(--sl-color-gray-6) 35%, transparent);
   }
 
   .challenge-tag {

@@ -1,6 +1,6 @@
 ---
-title: 05 接入串口、UDP 混合节点与上位机 SDK
-description: 配置 UART 串口 cobs_crc16 分帧与 UDP 混合节点事件循环，并使用 wlc sdk 为同一份 .wl 生成 Python 与 C++20 上位机客户端。
+title: 05 跨语言上位机：Python 与 C++20 SDK
+description: 用 wlc sdk 为 arm_control.wl 生成 Python（同步/asyncio）与 C++20 客户端，直接控制机械臂 C11 节点。
 sidebar:
   order: 5
 ---
@@ -8,253 +8,175 @@ sidebar:
 import { Aside, Tabs, TabItem, FileTree } from '@astrojs/starlight/components';
 import LessonHeader from '../../../../components/tutorial/LessonHeader.astro';
 import Challenge from '../../../../components/tutorial/Challenge.astro';
-import Checklist from '../../../../components/tutorial/Checklist.astro';
 import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro';
 
 <LessonHeader
   unit={5}
-  duration="8 分钟"
-  examplePath="examples/05_zephyr_udp"
+  duration="5 分钟"
+  examplePath="examples/01_rpc"
   goals={[
-    '在 .wl 节点中使用 framing = cobs_crc16 接入 UART 串口，掌握 wl_node_rx_feed 的 consumed 留尾规则',
-    '编写在单个 UDP 节点上同时响应 RPC 与周期推送 Telemetry 的事件循环',
-    '使用 wlc sdk 为同一份 .wl 生成 Python 与 C++20 上位机客户端并完成联调',
+    '用 wlc sdk 从同一份 .wl 生成 Python 与 C++20 上位机客户端工程',
+    '用 Python 同步 / asyncio 客户端控制第 02 篇的机械臂服务端，并捕获限位拒绝异常',
+    '用 C++20 客户端通过 wirelink::Result<T> 无异常风格处理调用结果',
   ]}
 />
 
-前四课完成了发布/订阅、双向 RPC、数据建模以及并发流控。作为实战教程的最后一课，我们将把节点接入真实物理链路（UART 串口与 UDP 混合服务），并为上位机生成 Python 与 C++20 客户端 SDK。
+第 02 篇已经写好了运行在机械臂端的 C11 节点 `arm`。上位机完全不需要再手写任何二进制解包或大小端转换脚本——直接用 **`wlc sdk`** 从同一份 `arm_control.wl` 为 `controller` 生成强类型 Python 和 C++20 客户端。
 
----
-
-## 第一部分：接入 UART 串口（`framing = cobs_crc16`）
-
-UDP 数据报天然带有包边界，而 **UART 串口（或 USB CDC 虚拟串口）是连续字节流**：一次读取可能只收到半帧，也可能粘连多帧，且线路可能出现比特错误。
-
-在 Wirelink 中，你无需改动任何消息结构或业务回调，只需在 `.wl` 的 `node` 中加一行 `framing` 配置即可切换物理分帧方式：
-
-| `node` 配置 | 适用物理链路 | 线缆封装 | 裸机接收入口 |
-| :--- | :--- | :--- | :--- |
-| **`framing = native;`**（默认） | UDP 数据报、USB Bulk、自带包边界的消息队列 | 直接传输规范帧 | `wl_node_rx_packet(&self->node, data, len)` |
-| **`framing = cobs_crc16;`** | UART 串口、RS-485、USB CDC 虚拟串口 | `COBS(规范帧 + CRC16) + 0x00` | `wl_node_rx_feed(&self->node, data, len, &consumed)` |
-| **`framing = length16;`** | 板内可靠字节流通道（如受控 SPI / IPC） | 2 字节小端长度头 + 规范帧 | `wl_node_rx_feed(&self->node, data, len, &consumed)` |
-
-以串口设备节点为例：
-
-```wl
-node serial_device {
-  framing = cobs_crc16;
-  serve Add;
-  send Telemetry;
-}
-```
-
-### 串口接收与发送接入模板
-
-当节点使用 `cobs_crc16` 时，接收入口为 `wl_node_rx_feed(&dev.node, buf, len, &consumed)`。因为节点内部接收槽容量固定，当输入缓冲区中一次包含多帧时，`wl_node_rx_feed` 可能在填满接收槽后提前停止并返回 `WL_ERR_WOULD_BLOCK`，同时通过 `consumed` 告知本次已消耗的前缀字节数。
-
-因此，串口接收只需遵守一条规则：**始终从串口环形缓冲移除前 `consumed` 个字节，未消费的尾部留在缓冲中，待 `wl_node_step` 消费完已有帧后下一轮再喂入**：
-
-```c
-static serial_device_node_t dev;
-
-/* 同步发送钩子：要么将整帧全部拷入串口发送队列并返回 WL_OK；
- * 要么空间不足时 1 字节不收，返回 WL_ERR_WOULD_BLOCK，待可写时调用 wl_node_tx_ready(&dev.node)。 */
-static wl_err_t serial_tx_write(serial_device_node_t *self, const uint8_t *data, size_t length) {
-  (void)self;
-  if (uart_tx_ring_free_space() < length) {
-    return WL_ERR_WOULD_BLOCK;
-  }
-  uart_tx_ring_push(data, length);
-  uart_start_tx_irq();
-  return WL_OK;
-}
-
-void app_init(void) {
-  serial_device_bind_sync(&dev, serial_tx_write);
-}
-
-void app_poll(void) {
-  uint8_t chunk[64];
-  size_t avail = uart_rx_ring_peek(chunk, sizeof(chunk));
-  if (avail > 0) {
-    size_t consumed = 0;
-    (void)wl_node_rx_feed(&dev.node, chunk, avail, &consumed);
-    if (consumed > 0) {
-      uart_rx_ring_drop(consumed);
-    }
-  }
-  wl_node_step(&dev.node, board_millis());
-}
+```mermaid
+flowchart LR
+  H["Python / C++20 上位机 (controller)"] -->|"MoveJointRequest"| D["C11 机械臂 (arm)"]
+  D -->|"MoveJointResponse / RejectedError"| H
 ```
 
 ---
 
-## 第二部分：UDP 混合节点——同时响应 RPC 与推送遥测
+## 第一步：生成上位机 SDK 工程
 
-在实际设备中，同一个节点往往既要响应上位机的 RPC 请求，又要按固定周期主动上报遥测。查看 [`examples/05_zephyr_udp/server.c`](https://github.com/starwey604/wirelink/blob/main/examples/05_zephyr_udp/server.c) 的主循环：
-
-{/* [docs:udp_server_loop] */}
-```c
-while (example_running()) {
-  uint32_t now = example_now_ms();
-  if (wl_node_step(&server.node, now) != WL_OK) { status = 1; break; }
-  if ((int32_t)(now - due) >= 0) {
-    telemetry_t sample = {.sample = ++sequence};
-    const wl_err_t error = udp_server_send_telemetry(&server, &sample);
-    if (error != WL_OK && error != WL_ERR_WOULD_BLOCK) { status = 1; break; }
-    due = now + 20;
-  }
-  now = example_now_ms();
-  uint32_t wait = (int32_t)(due - now) > 0 ? due - now : 0;
-  if (wl_node_wait(&server.node, now, wait) != WL_OK) { status = 1; break; }
-}
-```
-{/* [/docs:udp_server_loop] */}
-
-这段循环体现了标准的单所有权事件驱动写法：
-1. 调用 `wl_node_step` 推进收发并处理到达的 `Add` RPC 请求；
-2. 到达 20 毫秒周期时发送一条 `Telemetry`（遇到 `WL_ERR_WOULD_BLOCK` 则跳过本轮，下周期发最新值）；
-3. **重新采样当前时刻 `now`**，计算距离下次采样的剩余时间 `wait`，通过 `wl_node_wait` 阻塞等待网络事件或定时到期，避免空转占满 CPU。
-
----
-
-## 第三部分：生成上位机 Python 与 C++20 SDK
-
-当上位机运行在 PC 或边缘主机上时，可以直接用 `wlc sdk` 从同一份 `.wl` 文件生成强类型的 **Python 3.10+** 与 **C++20** 客户端工程。
-
-以第 02 课的 `calculator.wl` 为例，为其中的 `client` 节点生成名为 `calculator` 的 SDK：
+为 `.wl` 中带有 `call` 路由的 `controller` 节点执行 `wlc sdk`：
 
 ```sh
-wlc/target/release/wlc sdk examples/01_rpc/calculator.wl \
-  --node client --name calculator --out-dir build/calculator-sdk
+wlc/target/release/wlc sdk examples/01_rpc/arm_control.wl \
+  --node controller --name arm_control --out-dir build/arm-sdk
 ```
 
-生成的工程目录同时包含 Python 包与 C++20 CMake 库：
+生成的目录同时包含可直接编译的 Python 打包工程与 C++20 库工程：
 
 <FileTree>
-- build/calculator-sdk/
-  - **pyproject.toml** Python 打包配置（可打成独立 .whl 分发）
+- build/arm-sdk/
+  - **pyproject.toml** 可构建独立 `.whl` 的 Python 打包工程
   - python/
-    - **calculator_sdk/** Python 同步/异步客户端与类型存根 (.pyi)
-  - **CMakeLists.txt** C++20 客户端库构建文件
-  - include/
-    - calculator/
-      - **client.hpp** C++20 客户端头文件
+    - **arm_control_sdk/** 同步 `Client`、异步 `AsyncClient` 与 `.pyi` 类型提示
+  - **CMakeLists.txt** C++20 客户端库工程
+  - include/arm_control/
+    - **client.hpp** C++20 强类型客户端头文件
 </FileTree>
+
+---
+
+## 第二步：从上位机控制机械臂（Python 与 C++20）
 
 <Tabs>
   <TabItem label="Python 同步客户端">
-    下位机 `server_on_add` 返回的非零状态码 `1` 会自动映射为 `RejectedError`（摘自 [`examples/06_bindings/`](https://github.com/starwey604/wirelink/tree/main/examples/06_bindings)）：
+    下位机 `arm_on_move_joint` 返回非零限位拒绝码 `1` 时，Python 端直接抛出 `RejectedError`：
 
-    {/* [docs:python_sdk_client] */}
-    ```python
-    with Client.connect(Udp(peer=('127.0.0.1', port))) as client:
-        saved = client.add(left=20, right=22)
-        assert saved.sum == 42
+    ```python {1-2,6-7}
+    with Client.connect(Udp(peer=('127.0.0.1', 50004))) as client:
+        saved = client.move_joint(joint_id=0, target_cdeg=4500)
+        assert saved.applied_cdeg == 4500
         try:
-            client.add(left=2**31 - 1, right=1)
+            client.move_joint(joint_id=0, target_cdeg=25000)
         except RejectedError as error:
             assert error.status == 1
     ```
-    {/* [/docs:python_sdk_client] */}
   </TabItem>
 
-  <TabItem label="Python 异步客户端 (asyncio)">
-    需要在事件循环中并发管理多台设备时，使用同一模块中的 `AsyncClient`：
+  <TabItem label="Python 异步 (asyncio)">
+    ```python {4-5}
+    from arm_control_sdk import AsyncClient, Udp
 
-    ```python
-    from calculator_sdk import AsyncClient, Udp
-
-    async def main(port: int) -> None:
-        async with AsyncClient.connect(Udp(peer=("127.0.0.1", port))) as client:
-            saved = await client.add(left=20, right=22, timeout=1.0)
-            assert saved.sum == 42
+    async def main() -> None:
+        async with AsyncClient.connect(Udp(peer=("127.0.0.1", 50004))) as client:
+            saved = await client.move_joint(joint_id=0, target_cdeg=4500, timeout=1.0)
+            assert saved.applied_cdeg == 4500
     ```
   </TabItem>
 
   <TabItem label="C++20 客户端">
-    C++20 端无需异常，所有调用返回 `wirelink::Result<T>`（同步与 `_async` 均支持多线程调用）：
+    C++20 SDK 不抛业务异常，通过 `wirelink::Result<T>` 显式区分成功与错误（完整用法见[上位机 SDK 指南](/wirelink/zh-cn/how-to/host-sdks/)）：
 
-    ```cpp
-    #include <calculator/client.hpp>
+    ```cpp {7-8,12-13,17}
+    #include <arm_control/client.hpp>
     #include <iostream>
 
     using namespace std::chrono_literals;
 
     int main() {
-      auto opened = calculator::Client::connect({.peer_address = "127.0.0.1", .peer_port = 49101});
+      auto opened = arm_control::Client::connect(
+          {.peer_address = "127.0.0.1", .peer_port = 50004});
       if (!opened) return 1;
       auto client = std::move(opened).value();
 
-      auto ok = client.add({.left = 20, .right = 22}, 1000ms);
-      if (ok) std::cout << "sum = " << ok.value().sum << "\n";
+      auto ok = client.move_joint(
+          {.joint_id = 0, .target_cdeg = 4500}, 1000ms);
+      if (ok) std::cout << "applied = " << ok.value().applied_cdeg << "\n";
 
-      auto bad = client.add({.left = INT32_MAX, .right = 1}, 1000ms);
+      auto bad = client.move_joint({.joint_id = 0, .target_cdeg = 25000}, 1000ms);
       if (!bad && bad.error().kind == wirelink::ErrorKind::rejected) {
-        std::cout << "rejected status = " << bad.error().completion.status << "\n";
+        std::cout << "rejected status = "
+                  << bad.error().completion.status << "\n";
       }
     }
     ```
   </TabItem>
 </Tabs>
 
-<Aside type="note" title="分发 Python Wheel 与完整构建步骤">
-生成的 Python 包构建为 `.whl` 后已私有静态链接底层原生库，使用该 `.whl` 的测试或业务环境无需安装 Rust、CMake、C++ 编译器或 Wirelink 源码。详细的构建、安装与打包流程请参阅[上位机 SDK 指南](/wirelink/zh-cn/how-to/host-sdks/)与 [`examples/06_bindings/GUIDE.md`](https://github.com/starwey604/wirelink/blob/main/examples/06_bindings/GUIDE.md)。
+- **Python SDK**：使用阻塞/协程风格，远端返回非零状态码抛出 `RejectedError`（`error.status`），超时抛出异常。
+- **C++20 SDK**：返回 `wirelink::Result<T>` 值类型，分别通过 `ErrorKind::rejected` 与 `ErrorKind::timed_out` 区分业务拒绝和超时。
+
+---
+
+## 第三步：构建、联调与免编译分发
+
+先启动第 02 篇的机械臂 C11 服务端 `arm_server`，再用上面生成的 Python `Client` 下发关节指令：
+
+```sh
+# 终端 1：启动 C11 机械臂服务端（默认监听 50004）
+cmake --build build/examples --target arm_server
+./build/examples/examples/01_rpc/arm_server
+```
+
+```sh
+# 终端 2：打出的 Python wheel 不依赖本机 Rust/C 编译器即可直接安装运行
+pip install ./build/arm-sdk
+python3 -c "from arm_control_sdk import Client, Udp; print(Client.connect(Udp(peer=('127.0.0.1', 50004), bind=('127.0.0.1', 50003))).move_joint(joint_id=0, target_cdeg=4500).applied_cdeg)"
+```
+
+<Aside type="note" title="分发独立 Python Wheel">
+使用 `python -m build --wheel build/arm-sdk` 打出的 `.whl` 会把原生运行库静态编入扩展，交付给测试或产线机器时只需要同版本 Python 即可运行，无需安装 Rust、`wlc` 或 CMake。完整打包参数与 `.pyi` 类型补全见[上位机 SDK 指南](/wirelink/zh-cn/how-to/host-sdks/)，独立 Python/C++20 回归工程见 [`examples/06_bindings/`](https://github.com/starwey604/wirelink/tree/main/examples/06_bindings)。
 </Aside>
 
 <Challenge
-  title="检查理解：UART 串口调用 wl_node_rx_feed 返回 WL_ERR_WOULD_BLOCK 时，如何处理串口环形缓冲？"
-  prompt="串口环形缓冲里有 100 字节数据，调用 wl_node_rx_feed(&dev.node, buf, 100, &consumed) 后返回 WL_ERR_WOULD_BLOCK 且 consumed == 64。应该丢弃全部 100 字节，还是只移走前 64 字节？"
+  title="设计细节：机械臂返回限位拒绝码与链路超时，上位机如何区分？"
+  prompt="当设备端 arm_on_move_joint 返回 1（超限拒绝）与机械臂掉线导致超时时，Python 和 C++20 客户端分别会收到什么结果？"
 >
-  只移走前 **64 字节**（即 `consumed` 个字节），保留剩余的 36 字节。
+  两者在协议层和 SDK 层严格区分。
 
-  返回 `WL_ERR_WOULD_BLOCK` 说明前 64 字节中的完整帧已经填满了节点的接收槽；紧接着调用 `wl_node_step` 消费掉这些帧腾出空槽后，下一轮循环再把剩下的 36 字节重新喂给 `wl_node_rx_feed` 即可无损续接。
+  返回 `1` 时设备会发回包含状态码的业务拒绝帧，Python 抛出 `RejectedError`（`error.status == 1`）、C++20 返回 `ErrorKind::rejected`；掉线或丢包导致超时时，Python 抛出超时异常、C++20 返回 `ErrorKind::timed_out`，不会把拒绝误判为超时。
 </Challenge>
 
 ---
 
-## 小测验
+## 概念自检
 
 <MultipleChoice
-  id="lesson-05-transports"
-  question="同一个协议需要在 UART 串口上运行，而不是 UDP 数据报。修改 .wl 文件时只需要做哪项改动？"
-  checkLabel="检查答案"
+  id="lesson-05-sdk"
+  question="用生成的 Python Client 调用 client.move_joint(joint_id=0, target_cdeg=25000)，机械臂端 arm_on_move_joint 返回了 1，上位机会发生什么？"
+  checkLabel="核对答案"
   emptyFeedback="请先选择一个选项。"
   choices={[
   {
-    "label": "在 node 声明中添加 framing = cobs_crc16;，并在固件接收侧改为调用 wl_node_rx_feed。",
+    "label": "立即抛出 RejectedError，且 error.status == 1。",
     "correct": true,
-    "feedback": "正确。消息结构、RPC 定义和业务回调函数无需任何修改，只需切换 framing 并将收包入口改为 wl_node_rx_feed。"
+    "feedback": "正确。服务端非零返回值会生成业务拒绝帧，Python SDK 将其映射为携带 status 的 RejectedError。"
   },
   {
-    "label": "在每条 message 里手动增加 magic、length 和 crc16 三个字段。",
+    "label": "一直阻塞直到超时，抛出 TimeoutError。",
     "correct": false,
-    "feedback": "不需要。cobs_crc16 分帧与 CRC-16 校验由 Wirelink 自动封装，业务消息结构保持不变。"
+    "feedback": "服务端已经明确发回了拒绝帧，客户端立即结束等待并抛出 RejectedError，不会等到超时。"
   },
   {
-    "label": "把所有 RPC 改写为单向消息，因为串口不支持 RPC。",
+    "label": "返回 None，需要自行读取全局错误码。",
     "correct": false,
-    "feedback": "RPC 与传输介质正交，串口同样完整支持双向 RPC 与单向消息。"
+    "feedback": "Python SDK 会根据返回终态直接抛出对应异常或返回强类型响应对象，无需手动查全局错误码。"
   }
 ]}
 />
 
-<Checklist
-  id="checklist-05"
-  title="本课检查清单"
-  progressTemplate="已完成 {done} / {total} 项"
-  items={[
-    "能够通过 framing = cobs_crc16 启用 UART 串口分帧，并正确遵循 wl_node_rx_feed 的 consumed 留尾规则。",
-    "理解在单个事件循环中同时响应 RPC、定时上报 Telemetry 并二次采时调用 wl_node_wait 的写法。",
-    "能够使用 wlc sdk 生成 Python 与 C++20 上位机客户端，并理解远端拒绝码的异常/错误映射。"
-  ]}
-/>
-
 ---
 
-## 进阶阅读
+## 下一步去哪儿
 
-完成这 5 节实战教程后，如果需要更深入的系统集成，可以继续查阅以下专题指南：
-- **[接入物理链路：驱动移植指南](/wirelink/zh-cn/how-to/custom-drivers/)**：同步 `tx_write` 契约、实现 `wl_transport_t` 接入零拷贝异步 DMA 与 USB Bulk 驱动。
-- **[执行模型：裸机循环与 RTOS 任务](/wirelink/zh-cn/how-to/execution-models/)**：单所有权调度、`wl_node_wait` 休眠唤醒与 `wl_node_close` 安全停机流程。
-- **[.wl 协议语法手册](/wirelink/zh-cn/concepts/schema-language/)** 与 **[C11 节点与传输 API 速查](/wirelink/zh-cn/reference/endpoint-api/)**。
+- **[传输适配器（UART / USB Bulk / UDP）](/wirelink/zh-cn/adapters/overview/)**：把上面学到的节点通过 Zephyr Devicetree 或裸机驱动接入真实串口、USB Bulk 与网络链路。
+- **[节点声明与生成 API](/wirelink/zh-cn/concepts/nodes/)** · **[WLC 与 CMake 集成](/wirelink/zh-cn/concepts/wlc-and-cmake/)**：查阅生成头文件结构、帧长宏与 CMake 集成规则。
+- **[执行模型：裸机循环与 RTOS 任务](/wirelink/zh-cn/how-to/execution-models/)**：查看单所有权契约、混合节点 `step` + `wait` 二次采时循环与优雅停机。

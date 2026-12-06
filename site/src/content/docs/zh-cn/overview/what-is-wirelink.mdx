@@ -1,36 +1,46 @@
 ---
 title: 什么是 Wirelink？
-description: 了解 Wirelink 的定位、解决的工程问题，以及一份 .wl 如何驱动下位机 C11 与上位机 SDK。
+description: Wirelink 解决的通信工程问题、与手写协议及纯序列化库的职责对比，以及刻意保留的设计边界。
 sidebar:
   order: 1
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-在嵌入式开发中，下位机（MCU）与上位机（PC 工具、边缘主机或另一块控制器）之间的通信通常面临两类重复工作：
+嵌入式系统里的 MCU ↔ 上位机（或双控板间）通信，真正耗时且容易出 Bug 的往往不是“发几个字节”，而是围绕这几个字节反复手写的协议胶水：
 
-- **手写通信协议**：需要自行处理串口粘包与断包、字节序转换、CRC 校验，以及请求与响应的匹配和超时逻辑。随着接口增多，状态管理会逐渐变得难以维护。
-- **单独使用序列化库（如 Protobuf / Nanopb）**：序列化库只解决数据结构与字节流之间的编解码，不包含链路分帧、RPC 会话匹配、业务错误码与超时控制，这些部分仍需应用层自行拼接。
+1. 串口或 USB CDC 的断包、粘包与 CRC 校验；
+2. 控制指令的请求/响应会话匹配、业务错误码与超时回收；
+3. 下位机 C 结构体与上位机 Python/C++ 脚本各自维护一份解析逻辑，稍微改一个字段就对不上；
+4. 为了省事引入动态内存或后台转发线程，最后在紧张的 RAM 和中断竞态里排查到怀疑人生。
 
-**Wirelink** 将协议定义、二进制编解码、链路分帧以及通信状态管理整合为一套统一的工具链。你只需维护一份 `.wl` 协议文件，通过编译器 `wlc` 即可分别生成两端代码：
-
-```mermaid
-flowchart LR
-  WL["一份协议文件 (.wl)<br/>message · rpc · node"]
-  WL -->|"wlc compile --node device"| MCU["下位机 ISO C11 代码<br/>(.h / .c，零 malloc、无 OS 依赖)"]
-  WL -->|"wlc sdk --node host"| Host["上位机强类型 SDK<br/>(Python 3.10+ / C++20)"]
-```
+Wirelink 把**协议 Schema、二进制编解码、链路分帧、RPC 会话状态机、物理链路适配器与上位机 SDK** 收敛成同一套工具链，同时守住纯 ISO C11、零堆分配、单所有权的固件底座。
 
 ---
 
-## 核心特性
+## 与常见方案的职责对比
 
-| 维度 | 设计取舍 |
-| :--- | :--- |
-| **零堆分配（0 `malloc`）** | 所有收发缓冲、RPC 请求槽与字符串存储都在编译期静态定长；未声明的角色不占内存。 |
-| **零 OS 与硬件绑定** | `src/` 核心是纯 ISO C11，不创建后台线程，也不调用系统时钟或特定芯片寄存器，适用于裸机主循环、FreeRTOS、Zephyr 与 Linux/Windows。 |
-| **两层运行时模型** | 应用代码只需面对**传输（Transport）**与**节点（Node）**两个概念，更换 UART、USB 或 UDP 链路无需修改业务代码。 |
-| **端到端类型一致** | 同一份 `.wl` 同时生成下位机 C 结构体与上位机 Python / C++20 客户端，字段号、枚举值与长度上限在编译期强制校验。 |
+| 能力维度 | 手写协议 + 状态机 | 序列化库（如 Nanopb / Protobuf） | Wirelink |
+| :--- | :--- | :--- | :--- |
+| **二进制编解码** | 手写结构体拷贝、手算大小端 | 生成编解码（仅 Payload） | `.wl` 生成定长 C11 结构体 + `schema_v1` TLV / `positional_v1` |
+| **字节流分帧与校验** | 自行写环形缓冲、帧头与 CRC 状态机 | 不包含，需另外拼装 | 与消息正交：一行切换 `native` / `cobs_crc16` / `length16` |
+| **双向 RPC、超时与拒绝码** | 自行维护请求号、超时表与并发槽位 | 不包含 | 内建 4 路并发请求匹配、显式/隐式超时、主动取消与业务拒绝码 |
+| **单向异步推送** | 与控制流混用，易出现竞态或阻塞 | 不包含 | 与 RPC 共用同一节点（`send`/`recv` + `call`/`serve`） |
+| **硬件适配与上位机 SDK** | 两端各自手写一套解析与驱动封装 | 仅提供序列化生成 | 官方 Zephyr DT 适配器、主机 C++ 适配器，以及生成式 Python / C++20 SDK |
+| **接入固件代码量（基准实测）** | ~887 SLOC（`raw_usb_bulk`） | ~941 SLOC（`nanopb_usb_bulk`） | **170 SLOC**（UART） / **239 SLOC**（USB Bulk） |
+
+*(接入代码量来自同一套协议与硬件对比套件 `wirelink-bench` S12 统计口径；详见[实测体积与硬件性能基线](/wirelink/zh-cn/reference/footprint-and-benchmarks/)。)*
+
+---
+
+## 设计边界：Wirelink 刻意不做什么
+
+在工业和嵌入式项目里，“不做什么”往往比“能做什么”更重要。Wirelink 坚持四条硬边界：
+
+- **不在运行时动态分配内存（0 `malloc`）**：所有收发缓冲区、RPC 请求槽（固定 4 路并发出站）和内联字符串（`string<N>`）都在编译期静态定长。未在 `.wl` 中声明的方向分配 **0 字节**；槽位暂满时立即返回 `WL_ERR_WOULD_BLOCK`，绝不暗中扩容。
+- **不在核心库创建隐藏线程或悄悄读时钟**：`src/` 是纯 ISO C11，不依赖 OS 原语，不自建后台转发线程。所有业务回调都在拥有该节点的同一执行上下文推进（`wl_node_step` / `wl_node_poll`）时顺序执行，消除线程竞态，也能直接放进裸机 `while (1)`。
+- **不在链路层做隐式重传或伪装可靠传输**：Wirelink 定位为轻量级消息与端到端 RPC 会话层。链路丢帧后，RPC 在超时窗口到期时确定性触发 `WL_RPC_TIMED_OUT`；大块文件校验、断点续传或状态幂等性交由应用显式控制，避免在不知情时重复触发危险硬件动作。
+- **不在回调返回值之外隐藏跨帧缓冲区寿命**：传递给 `on_<msg>` 或完成回调的指针只在本次回调返回前有效，底层槽位随后立即复用；需要保留数据时直接按值赋值结构体（`saved = *response`）。
 
 ---
 
@@ -38,9 +48,9 @@ flowchart LR
 
 <CardGrid>
   <Card title="核心心智模型" icon="puzzle">
-    在动手写代码之前，先理清 Node、4 种通信角色以及 Transport ← Node 的协作方式。[阅读核心心智模型 →](/wirelink/zh-cn/overview/mental-model/)
+    先厘清 Node、4 种收发角色，以及 Transport ← Node 单向绑定关系。[阅读核心模型 →](/wirelink/zh-cn/overview/mental-model/)
   </Card>
   <Card title="快速开始" icon="rocket">
-    配置本地工具链，编译并运行仓库中的内置示例。[前往快速开始 →](/wirelink/zh-cn/overview/quick-start/)
+    跑通内置示例，或用 3 行 CMake 把 Wirelink 接入已有工程。[前往快速开始 →](/wirelink/zh-cn/overview/quick-start/)
   </Card>
 </CardGrid>
