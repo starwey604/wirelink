@@ -5,6 +5,7 @@
 #include <cassert>
 #include "wirelink/node.h"
 #include <cstring>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -16,9 +17,9 @@ UsbBorrowedBuffer active;
 std::span<const uint8_t> leased;
 bool inline_write;
 bool expected_run_event_thread;
-bool poll_pending_read;
 size_t poll_pending_length;
 bool poll_pending_write;
+bool poll_pending_disconnect;
 unsigned resumes;
 unsigned polls;
 void arm() { if (provider && active.bytes.empty()) active = provider(); }
@@ -54,9 +55,13 @@ tl::expected<bool, std::error_code> UsbBulkDevice::poll_events(std::chrono::micr
     transmit();
     any = true;
   }
-  if (poll_pending_read) {
-    poll_pending_read = false;
-    receive(poll_pending_length);
+  if (poll_pending_length) {
+    receive(std::exchange(poll_pending_length, 0));
+    any = true;
+  }
+  if (poll_pending_disconnect) {
+    poll_pending_disconnect = false;
+    disconnected(make_error_code(UsbError::DeviceDisconnected));
     any = true;
   }
   return any;
@@ -85,9 +90,14 @@ tl::expected<void, std::error_code> UsbBulkDevice::async_write_borrowed(
   return {};
 }
 
-static void usb_session(bool lose_link) {
+enum class SessionCase { graceful_close, link_loss, external_wake };
+
+static void usb_session(SessionCase scenario) {
   using namespace wirelink::astrial;
-  PacketUsbAdapter adapter(PacketUsbConfig{});
+  PacketUsbConfig config{};
+  if (scenario == SessionCase::external_wake) config.external_wake = true;
+  expected_run_event_thread = scenario == SessionCase::external_wake;
+  PacketUsbAdapter adapter(config);
   wl_node_t node{};
   wl_endpoint_session_t session{};
   struct Events { unsigned messages{}; wl_session_close_reason_t reason{}; } events;
@@ -107,29 +117,39 @@ static void usb_session(bool lose_link) {
     return WL_OK;
   };
   assert(wl_node_bind_transport(&node, &layout, adapter.transport()) == WL_OK);
+  if (scenario == SessionCase::external_wake) {
+    auto *transport = adapter.transport();
+    assert(adapter.service() == WL_OK); // Consume any notification from bind.
+    assert(transport->ops->wait(transport, 0) == WL_ERR_NO_DATA);
+    std::thread notifier([transport] { transport->ops->notify(transport); });
+    assert(transport->ops->wait(transport, 1000) == WL_OK);
+    notifier.join();
+    assert(wl_node_close(&node, 0) == WL_OK && wl_node_quiescent(&node));
+    return;
+  }
   auto message = [] {
     assert(!active.bytes.empty());
     assert(wl_wire_frame_seal(active.bytes.data(), active.bytes.size(), WL_WIRE_MSG, 1, 0) == WL_OK);
-    receive(WL_WIRE_NATIVE_HEADER);
+    poll_pending_length = WL_WIRE_NATIVE_HEADER;
   };
   message(); // Residual Bulk IN from the previous host, before any ACK.
-  assert(wl_node_step(&node, 0) == WL_OK && events.messages == 0);
+  assert(wl_node_step(&node, 0) == WL_OK && adapter.stats().rx_units == 1 && events.messages == 0);
   assert(leased.size() == WL_WIRE_SESSION_FRAME_SIZE && leased[2] == WL_WIRE_SESSION_OPEN);
-  transmit();
+  poll_pending_write = true;
   assert(wl_wire_session_seal(active.bytes.data(), active.bytes.size(), WL_WIRE_SESSION_ACK,
                               19, 1000, 0) == WL_OK);
-  receive(WL_WIRE_SESSION_FRAME_SIZE);
+  poll_pending_length = WL_WIRE_SESSION_FRAME_SIZE;
   assert(wl_node_step(&node, 1) == WL_OK && wl_node_session_state(&node) == WL_SESSION_ACTIVE);
   message();
   assert(wl_node_step(&node, 1) == WL_OK && events.messages == 1);
-  if (lose_link) {
-    disconnected(make_error_code(UsbError::DeviceDisconnected));
+  if (scenario == SessionCase::link_loss) {
+    poll_pending_disconnect = true;
     assert(wl_node_step(&node, 2) == WL_ERR_IO && events.reason == WL_SESSION_CLOSE_LINK_LOST);
   } else {
     assert(wl_node_session_close(&node) == WL_OK);
     assert(wl_node_step(&node, 2) == WL_OK && wl_node_session_state(&node) == WL_SESSION_CLOSING);
     assert(leased.size() == WL_WIRE_SESSION_FRAME_SIZE && leased[2] == WL_WIRE_SESSION_CLOSE);
-    transmit();
+    poll_pending_write = true;
     assert(wl_node_step(&node, 2) == WL_OK && events.reason == WL_SESSION_CLOSE_LOCAL);
   }
   assert(wl_node_session_state(&node) == WL_SESSION_IDLE);
@@ -137,9 +157,9 @@ static void usb_session(bool lose_link) {
 }
 
 int main() {
-  expected_run_event_thread = true;
-  usb_session(false);
-  usb_session(true);
+  usb_session(SessionCase::graceful_close);
+  usb_session(SessionCase::link_loss);
+  usb_session(SessionCase::external_wake);
   expected_run_event_thread = false;
   using namespace wirelink::astrial;
   wl_node_t node{};
@@ -241,7 +261,6 @@ int main() {
     assert(active.bytes.data() != rx[0]);
     while (adapter.wait_for_activity(std::chrono::nanoseconds(0))) {}
     std::memset(active.bytes.data(), 77, 16);
-    poll_pending_read = true;
     poll_pending_length = 16;
     assert(adapter.transport()->ops->wait(adapter.transport(), 5) == WL_OK);
     // Immediate service() right after wait() must consume without re-polling poll_events.

@@ -36,9 +36,10 @@
 - On Zephyr, the platform environment defaults on when a CSPRNG is available.
   If the application needs to enable hardware entropy, set `CONFIG_CSPRNG_NEEDED=y`.
   ESP32 builds now place core hot paths in IRAM by default.
-- Astrial USB (`PacketUsbAdapter`) uses owner-driven libusb event polling when no
-  external wake callback is configured, eliminating the background USB event
-  thread and cross-thread wakeups on host polling loops.
+- `PacketUsbAdapter` now polls USB on the owner thread by default for both
+  stateless and session nodes. With `host::Executor` or `wirelink::Session`,
+  set `PacketUsbConfig::external_wake` or supply a `wake` callback so
+  cross-thread commands can interrupt an idle wait.
 - Wirelink core and Zephyr USB Bulk optimize hot paths (unaligned ARM bulk byte
   copy fast-path `wl_codec_copy_bytes()`, relaxed single-writer stats, and
   reduced redundant checks in `wl_endpoint_step`/`wl_packet_port`).

@@ -206,10 +206,7 @@ wl_err_t PacketUsbAdapter::attach(const wl_transport_attach_t &layout) {
   const auto &config = p.config;
   p.has_session = layout.session_role != WL_SESSION_NONE;
   p.link_lost.store(false, std::memory_order_relaxed);
-  // An external Session command must interrupt a quiet owner's wait (in
-  // particular CLOSE). A blocking owner-side libusb poll has no such wake.
-  p.owner_driven = !config.wake &&
-      !(layout.session_role == WL_SESSION_CLIENT && config.usb.run_event_thread);
+  p.owner_driven = !config.wake && !config.external_wake;
   p.polled_in_wait = false;
   p.activity_latched.store(false, std::memory_order_relaxed);
   auto usb = config.usb;
