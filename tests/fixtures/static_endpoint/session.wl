@@ -9,3 +9,14 @@ node session {
   call Execute;
   serve Execute;
 }
+
+node lease_client {
+  handlers = dynamic;
+  lease_ms = 90;
+  call Execute;
+}
+
+node lease_server {
+  lease_ms = 30;
+  serve Execute;
+}

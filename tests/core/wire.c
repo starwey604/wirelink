@@ -88,6 +88,49 @@ static void check_bad_frame(const uint8_t *data, size_t length, wl_err_t expecte
   CHECK(memcmp(&out, &saved, sizeof(out)) == 0);
 }
 
+static void test_session_vectors(void) {
+  uint8_t bytes[12];
+  wl_wire_frame_t f;
+  wl_session_frame_t out;
+  for (uint16_t op = WL_WIRE_SESSION_OPEN; op <= WL_WIRE_SESSION_REJECT; ++op) {
+    uint32_t id = UINT32_C(0x01020304);
+    CHECK(wl_wire_session_seal(bytes, sizeof(bytes), op, id, INT32_MAX, INT32_MIN) == WL_OK);
+    uint8_t golden[] = {0x57, 4, (uint8_t)op, 0, 4, 3, 2, 1, 0xff, 0xff, 0xff, 0x7f};
+    if (op >= WL_WIRE_SESSION_CLOSE) {
+      memset(golden + 8, 0, 3);
+      golden[11] = 0x80;
+    }
+    CHECK(memcmp(bytes, golden, sizeof(bytes)) == 0);
+    CHECK(wl_wire_frame_read(bytes, sizeof(bytes), &f) == WL_OK);
+    CHECK(wl_wire_session_read(&f, &out) == WL_OK && out.op == op && out.session == id);
+    CHECK(out.lease_ms == (op <= WL_WIRE_SESSION_ACK ? (uint32_t)INT32_MAX : 0U));
+    CHECK(out.status == (op <= WL_WIRE_SESSION_ACK ? 0 : INT32_MIN));
+  }
+  CHECK(wl_wire_session_seal(bytes, 11, WL_WIRE_SESSION_CLOSE, 1, 0, 0) == WL_ERR_BUF_TOO_SMALL);
+  static const struct { uint16_t op; uint32_t id, raw; } bad[] = {
+    {0,1,1}, {6,1,1}, {1,0,1}, {1,1,0}, {2,1,UINT32_MAX}, {3,1,0}, {5,1,0}
+  };
+  uint8_t saved[sizeof(out)];
+  memcpy(saved, &out, sizeof(out));
+  for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
+    CHECK(wl_wire_session_seal(bytes, 12, bad[i].op, bad[i].id, bad[i].raw, 0) == WL_ERR_INVALID_ARG);
+    f.message_id = bad[i].op;
+    wl_wire_put_u32(bytes + 4, bad[i].id);
+    wl_wire_put_u32(bytes + 8, bad[i].raw);
+    CHECK(wl_wire_session_read(&f, &out) == WL_ERR_CORRUPT_PAYLOAD);
+    CHECK(memcmp(saved, &out, sizeof(out)) == 0);
+  }
+  f.message_id = WL_WIRE_SESSION_CLOSE;
+  CHECK(wl_wire_session_read(&f, &out) == WL_OK && out.status == 0);
+  memcpy(saved, &out, sizeof(out));
+  for (size_t n = 0; n <= 9; ++n) {
+    if (n == WL_WIRE_SESSION_PAYLOAD) continue;
+    f.length = n;
+    CHECK(wl_wire_session_read(&f, &out) == WL_ERR_CORRUPT_PAYLOAD);
+    CHECK(memcmp(saved, &out, sizeof(out)) == 0);
+  }
+}
+
 static void test_native_none(void) {
   static uint8_t frame[WL_WIRE_NATIVE_HEADER + WL_FRAME_MAX_PAYLOAD + 1U];
   for (size_t i = WL_WIRE_NATIVE_HEADER; i < sizeof(frame); ++i)
@@ -116,7 +159,7 @@ static void test_native_none(void) {
   memcpy(saved, frame, sizeof(saved));
   CHECK(wl_wire_frame_seal(frame, 5U, WL_WIRE_MSG, 1U, 2U) == WL_ERR_BUF_TOO_SMALL);
   CHECK(wl_wire_frame_seal(frame, sizeof(frame), WL_WIRE_MSG, 0U, 0U) == WL_ERR_INVALID_ARG);
-  CHECK(wl_wire_frame_seal(frame, sizeof(frame), 4U, 1U, 0U) == WL_ERR_INVALID_ARG);
+  CHECK(wl_wire_frame_seal(frame, sizeof(frame), WL_WIRE_SESSION + 1U, 1U, 0U) == WL_ERR_INVALID_ARG);
   CHECK(wl_wire_frame_seal(frame, sizeof(frame), WL_WIRE_MSG, 1U, 2049U) == WL_ERR_PAYLOAD_TOO_LONG);
   CHECK(memcmp(frame, saved, sizeof(saved)) == 0);
   for (size_t length = 0U; length < 4U; ++length)
@@ -124,19 +167,21 @@ static void test_native_none(void) {
   check_bad_frame(frame, sizeof(frame), WL_ERR_FRAME_TOO_LONG);
   frame[0] = 0xa4U;
   check_bad_frame(frame, 4U, WL_ERR_BAD_FRAME);
-  frame[0] = 0x57U; frame[1] = 4U;
+  frame[0] = 0x57U; frame[1] = WL_WIRE_SESSION + 1U;
   check_bad_frame(frame, 4U, WL_ERR_NOT_SUPPORTED);
   frame[1] = 0U; frame[2] = 0U; frame[3] = 0U;
   check_bad_frame(frame, 4U, WL_ERR_BAD_FRAME);
 }
 
 #ifdef WL_PACKET_ZTEST
+ZTEST(static_endpoint_wire, session_vectors) { test_session_vectors(); }
 ZTEST(static_endpoint_wire, rpc_vectors) { test_rpc_vectors(); }
 ZTEST(static_endpoint_wire, malformed_rpc) { test_malformed_rpc(); }
 ZTEST(static_endpoint_wire, native_none) { test_native_none(); }
 ZTEST_SUITE(static_endpoint_wire, NULL, NULL, NULL, NULL, NULL);
 #else
 int main(void) {
+  test_session_vectors();
   test_rpc_vectors();
   test_malformed_rpc();
   test_native_none();

@@ -15,6 +15,16 @@ struct UdpOptions {
   uint16_t bind_port{};
   // Read by submitters and owner; a custom/manual provider must be thread-safe.
   wl_environment_t environment{wl_platform_environment()};
+  uint32_t connect_timeout_ms{}; // 0: max(1 second, three requested leases).
+};
+// When provided, destroy_transport consumes the context even if connect fails.
+// Without it the caller keeps the transport alive through Session::close().
+struct TransportOptions {
+  wl_transport_t *transport{};
+  void *transport_context{};
+  void (*destroy_transport)(void *) noexcept {};
+  uint32_t connect_timeout_ms{};
+  wl_environment_t environment{wl_platform_environment()};
 };
 struct EndpointFactory {
   // Success transfers a bound node to the session. On failure the factory
@@ -25,6 +35,7 @@ struct EndpointFactory {
 class Session {
 public:
   static Result<Session> connect(const UdpOptions &, EndpointFactory);
+  static Result<Session> connect(TransportOptions, EndpointFactory);
   ~Session();
   Session(Session &&) noexcept;
   Session &operator=(Session &&) noexcept;
@@ -32,7 +43,9 @@ public:
   Session &operator=(const Session &) = delete;
   // External close joins the owner and physical I/O. On the owner this only
   // requests stop; an external owner must subsequently close/join. Destroying
-  // or replacing the Session inside its owner callback is prohibited.
+  // or replacing the Session inside its owner callback is prohibited. After a
+  // hard driver stop failure, correct the fault and retry close before destruction;
+  // a transport must acknowledge physical stop before its storage can be freed.
   void close() noexcept;
   // Publish external/manual-clock progress after updating the same clock.
   void notify() noexcept;
@@ -46,6 +59,7 @@ public:
   wl_err_t submit(std::shared_ptr<detail::AsyncCall>, uint32_t timeout_ms) noexcept;
 private:
   struct Impl;
+  static Result<Session> connect_owned(TransportOptions, EndpointFactory, uint16_t local_port);
   explicit Session(std::shared_ptr<Impl>) noexcept;
   std::shared_ptr<Impl> impl_;
 };

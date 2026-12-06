@@ -23,6 +23,7 @@ typedef struct {
   size_t rx_wire_max;
   size_t tx_wire_max;
   uint8_t framing;
+  uint8_t session_role; /* WL_SESSION_NONE, CLIENT or SERVER. */
 } wl_transport_attach_t;
 
 typedef struct {
@@ -48,6 +49,11 @@ typedef struct {
    * - WL_ERR_WOULD_BLOCK: stop initiated; owner must keep stepping/retrying close until WL_OK.
    * - Other errors (e.g. WL_ERR_IO): hardware disable failure, propagated to caller. */
   wl_err_t (*stop)(wl_transport_t *self);
+  /* Polled only for session nodes. Stateless attachments must not advertise
+   * runnable work just to consume a link-loss edge. */
+  int (*take_link_loss)(wl_transport_t *self);
+  /* Optional: forget a learned peer. */
+  void (*reset_peer)(wl_transport_t *self);
 } wl_transport_ops_t;
 
 struct wl_transport {

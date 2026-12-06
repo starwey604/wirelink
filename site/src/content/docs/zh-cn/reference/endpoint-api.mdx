@@ -21,7 +21,7 @@ sidebar:
 | 函数签名 | 功能与行为契约 |
 | :--- | :--- |
 | **`<n>_bind(self, transport)`** | 将节点单向挂载到 `wl_transport_t *`（自动分配非零实例号并同步收发帧长上限）。需显式实例号时使用 `<n>_bind_instance(self, instance, transport)`。 |
-| **`<n>_bind_sync(self, tx_write)`** | 使用同步整帧发送函数初始化节点（自动分配实例号）。*(纯 `recv` 节点无 `tx_write` 参数；需显式实例号时使用 `<n>_bind_sync_instance`。)* |
+| **`<n>_bind_sync(self, tx_write)`** | 使用同步整帧发送函数初始化节点（自动分配实例号）。*(无会话的纯 `recv` 节点无 `tx_write` 参数；需显式实例号时使用 `<n>_bind_sync_instance`。)* |
 | **`<n>_send_<msg>(self, &value)`** | 发送单向消息。返回 `WL_OK` 时结构体已完成编码复制；若单向消息槽正忙返回 `WL_ERR_WOULD_BLOCK`。*(全为必选标量且 $\le 4$ 个字段时额外生成 `<n>_send_<msg>_val`。)* |
 | **`<n>_call_<rpc>(self, &req, cb)`** | 发起简化 RPC 调用。使用节点默认 `timeout_ms`（默认 500ms），从**下一次 `wl_node_step(&self->node, now)`** 起算超时；`cb` 首参为 `<n>_node_t *self`。*(绑定 `call Rpc = fn;` 时省略 `cb`。)* |
 | **`<n>_call_<rpc>_ex(self, &req, now, timeout, cb, user, &out)`** | 发起显式时间 RPC 调用。从传入的 `now` 立即起算超时（`timeout = 0` 使用默认超时）；`cb` 首参为独立 `void *user`；不需要取消句柄时 `out` 可传 `NULL`。 |
@@ -36,6 +36,19 @@ sidebar:
 *(若在 `.wl` 中显式声明 `handlers = dynamic;`，会生成 `<n>_handlers_t` 回调表，业务回调首参变为 `void *user`，且 `<n>_bind*` 在参数末尾追加 `const <n>_handlers_t *handlers, void *user`。)*
 
 ---
+
+### 启用单客户端会话
+
+```wl
+node host   { lease_ms = 500; call Read; }
+node device { lease_ms = 300; serve Read; }
+```
+
+若已声明 RPC `Read`，这两个节点会协商出 300 毫秒的租期。客户端首次步进时发送 OPEN，收到 ACK 后才能发消息或调用 RPC，否则返回 `WL_ERR_NOT_CONNECTED`。省略 `lease_ms` 即保持无会话模式。若节点既调用又提供 RPC，或两者都没有，须显式指定 `session_role = client;` 或 `session_role = server;`。
+
+静态服务端实现 `device_on_session_close(self, peer_session, reason)`；可用 `on_session_close = symbol;` 改名，用 `on_session_open = symbol;` 订阅建立事件。静态客户端默认不需要钩子。动态节点通过绑定时的回调表传入所需钩子。即使只接收业务消息，启用会话的节点也需要 TX 来传控制帧。
+
+用 `wl_node_session_state(&self->node)` 检查是否为 `WL_SESSION_ACTIVE`。主动断开时调用 `wl_node_session_close(&self->node)`，继续步进至 `WL_SESSION_IDLE`。
 
 ## 二、 统一节点运行时 API（`<wirelink/node.h>`）
 

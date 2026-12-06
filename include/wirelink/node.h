@@ -49,6 +49,13 @@ wl_err_t wl_node_wait(wl_node_t *node, uint32_t now_ms, uint32_t max_wait_ms);
 /* Retry close on WOULD_BLOCK (driver stopping) or BUSY (leases draining). */
 wl_err_t wl_node_close(wl_node_t *node, uint32_t now_ms);
 int wl_node_quiescent(const wl_node_t *node);
+/* Owner-side queries. Stateless nodes report NONE, IDLE, and zero IDs/status. */
+uint8_t wl_node_session_role(const wl_node_t *node);
+uint8_t wl_node_session_state(const wl_node_t *node);
+uint32_t wl_node_peer_session(const wl_node_t *node);
+int32_t wl_node_session_reject_status(const wl_node_t *node);
+/* Graceful disconnect: keep stepping until IDLE, then close the node if done. */
+wl_err_t wl_node_session_close(wl_node_t *node);
 void wl_node_tx_ready(wl_node_t *node);
 wl_err_t wl_node_cancel(wl_node_t *node, wl_call_handle_t handle);
 
@@ -75,6 +82,8 @@ typedef struct {
   void *user;
   wl_endpoint_error_fn on_error;
   uint16_t rx_unit_size; /* Physical slot stride; 0 selects rx_wire_max + 1. */
+  wl_endpoint_session_t *session; /* Optional storage; keep alive until node quiescence. */
+  wl_endpoint_session_config_t session_config;
 } wl_node_layout_t;
 
 wl_err_t wl_node_bind_transport(wl_node_t *node, const wl_node_layout_t *layout,

@@ -51,6 +51,8 @@ const char *wl_err_str(int err) {
     return "Unsupported frame version (WL_ERR_PROTOCOL_VERSION)";
   case WL_ERR_REENTRANT:
     return "Callback re-entry or concurrent access (WL_ERR_REENTRANT)";
+  case WL_ERR_NOT_CONNECTED:
+    return "Session not connected (WL_ERR_NOT_CONNECTED)";
   case WL_ERR_ID_EXHAUSTED:
     return "Communication identity exhausted (WL_ERR_ID_EXHAUSTED)";
   case WL_ERR_CORRUPT_PAYLOAD:

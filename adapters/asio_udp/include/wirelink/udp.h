@@ -21,7 +21,7 @@ typedef struct {
   size_t maximum_datagram_size;    /* Zero uses the attached node RX wire bound. */
   size_t maximum_tx_datagram_size; /* Zero uses the attached node TX wire bound. */
   unsigned service_budget;         /* Zero defaults to 8. Valid range is 1..16. */
-  bool learn_peer;
+  bool learn_peer; /* Session servers learn on valid OPEN and release the peer on teardown. */
   /* Optional owner-side decoder. Updates the length to that of the decoded frame. */
   wl_err_t (*decode)(uint8_t *, size_t, size_t *);
 } wl_udp_config_t;

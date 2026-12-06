@@ -25,10 +25,24 @@ Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包�
 | 字段 | 偏移 | 长度 | 值与约束 |
 | --- | --- | --- | --- |
 | `magic` | 0 | 1 B | 固定魔数 `WL_WIRE_MAGIC = 0x57`（ASCII `'W'`），不匹配返回 `WL_ERR_BAD_FRAME` |
-| `kind` | 1 | 1 B | `0 = WL_WIRE_MSG`（普通单向消息）、`1 = WL_WIRE_RPC_REQ`、`2 = WL_WIRE_RPC_RESP`、`3 = WL_WIRE_RPC_ERR`，越界返回 `WL_ERR_NOT_SUPPORTED` |
-| `route_id` | 2 | 2 B | **小端** `uint16_t`，来自 `.wl` 消息的 `@id(...)`（必须 `!= 0`，`0` 返回 `WL_ERR_BAD_FRAME`） |
+| `kind` | 1 | 1 B | `0 = WL_WIRE_MSG`（普通单向消息）、`1 = WL_WIRE_RPC_REQ`、`2 = WL_WIRE_RPC_RESP`、`3 = WL_WIRE_RPC_ERR`、`4 = WL_WIRE_SESSION`，越界返回 `WL_ERR_NOT_SUPPORTED` |
+| `route_id` | 2 | 2 B | **小端** `uint16_t`，会话帧使用操作码，其他帧使用 `.wl` 消息的 `@id(...)`（必须 `!= 0`，`0` 返回 `WL_ERR_BAD_FRAME`） |
 
 ---
+
+### 会话控制帧（`kind = 4`，固定 12 字节）
+
+帧头中的 `route_id` 是操作码。Payload 的前 4 字节为客户端的非零实例号（uint32 LE）；后 4 字节按操作码解释：
+
+| 操作码 | 后 4 字节（小端） |
+| --- | --- |
+| 1 OPEN、2 PING、3 ACK | 租期（毫秒），范围 1..INT32_MAX。ACK 返回协商后的租期。 |
+| 4 CLOSE | 有符号 32 位关闭原因，可为零。 |
+| 5 REJECT | 有符号 32 位拒绝状态，不能为零。 |
+
+在 `.wl` 中，`node host { lease_ms = 500; call Read; }` 向对端请求 500 毫秒租期；`node device { lease_ms = 300; serve Read; }` 将租期限制为 300 毫秒，因此 ACK 携带 300。若节点同时声明 `call` 和 `serve`，或两者都没有，需用 `session_role = client;` 或 `session_role = server;` 指明哪一端发送 OPEN。
+
+服务端仅同时接受一个客户端。相同实例的 OPEN 重试、PING 或 RPC 请求会续租；普通消息没有实例号，不能为服务端续租。未启用会话的节点不处理控制帧，原有消息与 RPC 的编码不变。
 
 ## 二、RPC 定长小端子头（`kind = 1, 2, 3`）
 

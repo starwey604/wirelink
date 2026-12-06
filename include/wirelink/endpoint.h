@@ -17,6 +17,48 @@ extern "C" {
 #define WL_ENDPOINT_CALLS_MASK (WL_ENDPOINT_CALLS - 1U)
 #define WL_ENDPOINT_BUDGET 16U
 
+enum { WL_SESSION_NONE, WL_SESSION_CLIENT, WL_SESSION_SERVER };
+enum { WL_SESSION_IDLE, WL_SESSION_CONNECTING, WL_SESSION_ACTIVE, WL_SESSION_CLOSING };
+typedef int32_t wl_session_close_reason_t;
+enum {
+  WL_SESSION_CLOSE_PEER = 1,
+  WL_SESSION_CLOSE_TIMEOUT,
+  WL_SESSION_CLOSE_LINK_LOST,
+  WL_SESSION_CLOSE_LOCAL,
+  WL_SESSION_CLOSE_REJECTED
+};
+
+typedef void (*wl_session_open_fn)(void *user, uint32_t peer_session);
+typedef void (*wl_session_close_fn)(void *user, uint32_t peer_session,
+                                    wl_session_close_reason_t reason);
+typedef struct {
+  uint8_t role;
+  uint32_t lease_ms;
+  wl_session_open_fn on_open;
+  wl_session_close_fn on_close;
+  void *session_user;
+} wl_endpoint_session_config_t;
+
+/* Owner-only storage. pending describes the next control independently of the
+ * bytes in ctrl_tx, which the transport may still own. */
+typedef struct {
+  wl_endpoint_session_config_t config;
+  wl_session_frame_t pending;
+  uint8_t ctrl_tx[WL_WIRE_SESSION_FRAME_SIZE];
+  uint8_t state;
+  uint8_t timers_armed;
+  uint8_t link_lost_pending;
+  uint8_t peer_reset_pending;
+  uint32_t open_pending;
+  uint32_t close_peer;
+  wl_session_close_reason_t close_pending;
+  uint32_t peer_session;
+  uint32_t granted_lease_ms;
+  uint32_t lease_deadline;
+  uint32_t next_tx_due;
+  int32_t last_reject_status;
+} wl_endpoint_session_t;
+
 typedef int32_t wl_rpc_outcome_t;
 /* Stable C ABI even when a consumer uses -fshort-enums. */
 enum {
@@ -102,6 +144,8 @@ typedef struct {
   wl_endpoint_route_fn route;
   wl_endpoint_error_fn on_error;
   void *user;
+  wl_endpoint_session_t *session;
+  wl_endpoint_session_config_t session_config;
 } wl_endpoint_config_t;
 
 /* Single owner, including all public operations and callbacks. I/O publishes
@@ -113,6 +157,7 @@ struct wl_endpoint {
   wl_endpoint_route_fn route;
   wl_endpoint_error_fn on_error;
   void *user;
+  wl_endpoint_session_t *session;
   wl_endpoint_call_t calls[WL_ENDPOINT_CALLS];
   wl_endpoint_tx_t tx[WL_ENDPOINT_TX_COUNT];
   wl_packet_borrow_t rx;
@@ -157,10 +202,13 @@ wl_err_t wl_endpoint_cancel(wl_endpoint_t *, wl_call_handle_t);
 /* budget is 1..WL_ENDPOINT_BUDGET events. Eligible terminals precede RX;
  * RX/TX turns persist across calls so even budget=1 makes progress both ways. */
 WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *, uint32_t now, unsigned budget);
-/* Runnability and earliest client deadline only. Outer runtime must use a
+/* Runnability and earliest call or session deadline. Outer runtime must use a
  * latched event and check activity again across query/wait. */
 WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *, uint32_t now,
                                 int *has_deadline, uint32_t *deadline);
+/* Owner only: latch a transport edge for the next step. */
+void wl_endpoint_link_lost(wl_endpoint_t *endpoint);
+wl_err_t wl_endpoint_session_close(wl_endpoint_t *endpoint);
 wl_err_t wl_endpoint_close(wl_endpoint_t *);
 int wl_endpoint_quiescent(const wl_endpoint_t *);
 

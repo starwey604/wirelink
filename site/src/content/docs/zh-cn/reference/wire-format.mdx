@@ -20,19 +20,21 @@ Wirelink 的线缆层将「内核规范帧（Canonical Frame）」与「外层�
 |                Payload (0 .. 2048 bytes)                      |
 |     - kind=0: 直接为消息体 (TLV 或 Positional-v1)              |
 |     - kind=1/2/3: 先接 RPC 子头 (8B 或 12B)，再接消息体       |
+|     - kind=4: 固定 8B 会话控制子头 (无消息体)                 |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
 - **`magic`**: 固定魔数 `0x57`（ASCII 字母 `W`），不匹配返回 `WL_ERR_BAD_FRAME`。
-- **`kind`**: `0 = WL_WIRE_MSG`（单向消息）、`1 = WL_WIRE_RPC_REQ`（RPC 请求）、`2 = WL_WIRE_RPC_RESP`（成功响应）、`3 = WL_WIRE_RPC_ERR`（业务拒绝）；越界值返回 `WL_ERR_NOT_SUPPORTED`。
-- **`route_id`**: 小端 `uint16_t`，直接对应 `.wl` 消息声明的 `@id(...)`（禁止为 `0`）。
+- **`kind`**: `0 = WL_WIRE_MSG`（单向消息）、`1 = WL_WIRE_RPC_REQ`（RPC 请求）、`2 = WL_WIRE_RPC_RESP`（成功响应）、`3 = WL_WIRE_RPC_ERR`（业务拒绝）、`4 = WL_WIRE_SESSION`（租约会话控制）；越界值返回 `WL_ERR_NOT_SUPPORTED`。
+- **`route_id`**: 对于 `kind = 0..3`，小端 `uint16_t` 直接对应 `.wl` 消息声明的 `@id(...)`（禁止为 `0`）；对于 `kind = 4`，表示会话控制操作码（`1 = OPEN`、`2 = PING`、`3 = ACK`、`4 = CLOSE`、`5 = REJECT`）。
 
-## 小端定长 RPC 子头
+## 小端定长 RPC 与会话子头
 
-RPC 元数据全部采用固定 **32 位小端整数**（通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写，输入缓冲不要求自然对齐）：
+RPC 与会话控制元数据全部采用固定 **32 位小端整数**（通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写，输入缓冲不要求自然对齐）：
 
 - **请求与成功响应（`kind = 1` 或 `2`）**: 先接 8 字节子头 `[session (uint32 LE) | operation (uint32 LE)]`，随后紧跟编码后的请求或响应消息体。其中 `session` 与 `operation` 均严禁为 `0`。
 - **业务拒绝响应（`kind = 3`）**: 固定 12 字节 Payload `[session (uint32 LE) | operation (uint32 LE) | status (int32 LE)]`，无消息体。其中 `status` 为服务端返回的非零业务状态码；若 `status == 0` 视为畸形包。
+- **租约会话控制（`kind = 4`）**: 固定 8 字节 Payload（规范帧总长固定 12 字节），前 4 字节为客户端非零实例号 `instance (uint32 LE)`，后 4 字节按 `route_id` 操作码解释：`OPEN` / `PING` / `ACK` 携带毫秒租期（`1..INT32_MAX`，`ACK` 返回协商租期），`CLOSE` 携带关闭原因 `int32 LE`，`REJECT` 携带非零拒绝状态 `int32 LE`。未启用 `lease_ms` 的节点忽略会话控制机制，原有消息与 RPC 帧编码保持不变。
 
 ## 消息体编码：Schema-v1 TLV 与 Positional-v1
 

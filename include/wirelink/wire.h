@@ -22,7 +22,8 @@ enum {
   WL_WIRE_MSG = 0U,
   WL_WIRE_RPC_REQ = 1U,
   WL_WIRE_RPC_RESP = 2U,
-  WL_WIRE_RPC_ERR = 3U
+  WL_WIRE_RPC_ERR = 3U,
+  WL_WIRE_SESSION = 4U
 };
 
 typedef struct {
@@ -40,6 +41,24 @@ typedef struct {
   size_t length;
 } wl_rpc_metadata_t;
 
+#define WL_WIRE_SESSION_PAYLOAD 8U
+#define WL_WIRE_SESSION_FRAME_SIZE (WL_WIRE_NATIVE_HEADER + WL_WIRE_SESSION_PAYLOAD)
+
+enum {
+  WL_WIRE_SESSION_OPEN = 1U,
+  WL_WIRE_SESSION_PING = 2U,
+  WL_WIRE_SESSION_ACK = 3U,
+  WL_WIRE_SESSION_CLOSE = 4U,
+  WL_WIRE_SESSION_REJECT = 5U
+};
+
+typedef struct {
+  uint16_t op;
+  uint32_t session;
+  uint32_t lease_ms;
+  int32_t status;
+} wl_session_frame_t;
+
 static inline uint32_t wl_wire_get_u32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8U) |
          ((uint32_t)p[2] << 16U) | ((uint32_t)p[3] << 24U);
@@ -56,7 +75,7 @@ static inline void wl_wire_put_u32(uint8_t *p, uint32_t v) {
 static inline wl_err_t wl_wire_frame_seal(uint8_t *frame, size_t capacity,
                                           uint8_t kind, uint16_t route_id,
                                           size_t payload_length) {
-  if (frame == NULL || route_id == 0U || kind > WL_WIRE_RPC_ERR)
+  if (frame == NULL || route_id == 0U || kind > WL_WIRE_SESSION)
     return WL_ERR_INVALID_ARG;
   if (payload_length > WL_WIRE_MAX_PAYLOAD) return WL_ERR_PAYLOAD_TOO_LONG;
   if (capacity < WL_WIRE_NATIVE_HEADER + payload_length)
@@ -73,7 +92,7 @@ static inline wl_err_t wl_wire_frame_read(const uint8_t *frame, size_t length,
   if (frame == NULL || out == NULL) return WL_ERR_INVALID_ARG;
   if (length < WL_WIRE_NATIVE_HEADER) return WL_ERR_BAD_FRAME;
   if (frame[0] != WL_WIRE_MAGIC) return WL_ERR_BAD_FRAME;
-  if (frame[1] > WL_WIRE_RPC_ERR) return WL_ERR_NOT_SUPPORTED;
+  if (frame[1] > WL_WIRE_SESSION) return WL_ERR_NOT_SUPPORTED;
   size_t payload_len = length - WL_WIRE_NATIVE_HEADER;
   if (payload_len > WL_WIRE_MAX_PAYLOAD) return WL_ERR_FRAME_TOO_LONG;
   uint16_t route_id = (uint16_t)frame[2] | ((uint16_t)frame[3] << 8U);
@@ -94,6 +113,45 @@ static inline wl_err_t wl_wire_native_none_seal(uint8_t *frame, size_t capacity,
 static inline wl_err_t wl_wire_native_none_read(const uint8_t *frame, size_t length,
                                                   wl_wire_frame_t *out) {
   return wl_wire_frame_read(frame, length, out);
+}
+
+static inline int32_t wl_wire_signed(uint32_t bits) {
+  return bits <= INT32_MAX ? (int32_t)bits : -1 - (int32_t)(UINT32_MAX - bits);
+}
+
+static inline int wl_wire_session_valid(uint16_t op, uint32_t session, uint32_t raw) {
+  if (!session || op < WL_WIRE_SESSION_OPEN || op > WL_WIRE_SESSION_REJECT) return 0;
+  if (op <= WL_WIRE_SESSION_ACK) return raw != 0U && raw <= INT32_MAX;
+  return op == WL_WIRE_SESSION_CLOSE || raw != 0U;
+}
+
+static inline wl_err_t wl_wire_session_seal(uint8_t *frame, size_t capacity,
+                                            uint16_t op, uint32_t session,
+                                            uint32_t lease_ms, int32_t status) {
+  uint32_t raw = op <= WL_WIRE_SESSION_ACK ? lease_ms : (uint32_t)status;
+  if (!wl_wire_session_valid(op, session, raw)) return WL_ERR_INVALID_ARG;
+  wl_err_t error = wl_wire_frame_seal(frame, capacity, WL_WIRE_SESSION, op,
+                                      WL_WIRE_SESSION_PAYLOAD);
+  if (error != WL_OK) return error;
+  wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER, session);
+  wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER + 4U, raw);
+  return WL_OK;
+}
+
+static inline wl_err_t wl_wire_session_read(const wl_wire_frame_t *frame,
+                                            wl_session_frame_t *out) {
+  if (!frame || !out || !frame->payload) return WL_ERR_INVALID_ARG;
+  if (frame->kind != WL_WIRE_SESSION || frame->length != WL_WIRE_SESSION_PAYLOAD)
+    return WL_ERR_CORRUPT_PAYLOAD;
+  uint16_t op = frame->message_id;
+  uint32_t session = wl_wire_get_u32(frame->payload);
+  uint32_t raw = wl_wire_get_u32(frame->payload + 4U);
+  if (!wl_wire_session_valid(op, session, raw)) return WL_ERR_CORRUPT_PAYLOAD;
+  out->op = op;
+  out->session = session;
+  out->lease_ms = op <= WL_WIRE_SESSION_ACK ? raw : 0U;
+  out->status = op <= WL_WIRE_SESSION_ACK ? 0 : wl_wire_signed(raw);
+  return WL_OK;
 }
 
 static inline size_t wl_wire_rpc_header_size(int32_t status) {
@@ -131,7 +189,7 @@ static inline wl_err_t wl_wire_rpc_read(uint8_t kind, const uint8_t *data,
   int32_t status = 0;
   if (kind == WL_WIRE_RPC_ERR) {
     uint32_t bits = wl_wire_get_u32(data + 8U);
-    status = bits <= INT32_MAX ? (int32_t)bits : -1 - (int32_t)(UINT32_MAX - bits);
+    status = wl_wire_signed(bits);
     if (status == 0) return WL_ERR_CORRUPT_PAYLOAD;
   }
   if (session == 0U || operation == 0U) return WL_ERR_CORRUPT_PAYLOAD;

@@ -5,4 +5,17 @@ sidebar:
   order: 1
 ---
 
+## Enable a session on a generated node
+
+```wl
+node host   { lease_ms = 500; call Read; }
+node device { lease_ms = 300; serve Read; }
+```
+
+For a declared RPC `Read`, this pair negotiates a 300 ms lease. The client sends OPEN on its first step; after ACK, it can send messages and call RPCs. Before then, both return `WL_ERR_NOT_CONNECTED`. Nodes without `lease_ms` remain stateless. When the RPC direction is mixed or absent, set `session_role = client;` or `session_role = server;` explicitly.
+
+With static handlers the server implements `device_on_session_close(self, peer_session, reason)`. Set `on_session_close = symbol;` to rename it, or `on_session_open = symbol;` to receive opens. Static clients need no hook by default. For dynamic handlers, supply either callback in the handler table passed to bind. Even a receive-only session node needs a TX path for control frames.
+
+Use `wl_node_session_state(&self->node)` to check for `WL_SESSION_ACTIVE`. To disconnect gracefully, call `wl_node_session_close(&self->node)` and keep stepping until `WL_SESSION_IDLE`.
+
 Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/reference/endpoint-api/).

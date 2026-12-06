@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/astrial/packet_usb.hpp"
 #include "wirelink/detail/coalescing_event.hpp"
+#include "wirelink/endpoint.h"
 #include <atomic>
 #include <new>
 #include <system_error>
@@ -50,6 +51,7 @@ public:
     auto expected = PacketUsbFault::none;
     if (fault.compare_exchange_strong(expected, reason, std::memory_order_acq_rel)) {
       ++errors;
+      if (has_session) link_lost.store(true, std::memory_order_release);
       fault_pending.store(true, std::memory_order_release);
       wl_packet_activity(port);
     }
@@ -144,10 +146,12 @@ public:
   size_t read_size{}, maximum_frame{};
   bool claimed{}; // I/O thread only, or owner after join.
   bool started_once{};
+  bool has_session{false};
   bool owner_driven{};
   bool polled_in_wait{};
   wl_packet_claim_t claim{};
   std::atomic<bool> stopping{false}, is_stopped{true}, paused{false}, fault_pending{false};
+  std::atomic<bool> link_lost{false};
   std::atomic<bool> activity_latched{false};
   std::atomic<PacketUsbFault> fault{PacketUsbFault::none};
   std::atomic<uint32_t> tx_sequence{};
@@ -181,7 +185,12 @@ PacketUsbAdapter::PacketUsbAdapter(PacketUsbConfig config)
         }
         return p.wait_impl(std::chrono::milliseconds(ms), false) ? WL_OK : WL_ERR_NO_DATA;
       },
-      [](wl_transport_t *t) -> wl_err_t { static_cast<PacketUsbAdapter *>(t)->stop(); return WL_OK; }
+      [](wl_transport_t *t) -> wl_err_t { static_cast<PacketUsbAdapter *>(t)->stop(); return WL_OK; },
+      [](wl_transport_t *t) {
+        auto &p = *static_cast<PacketUsbAdapter *>(t)->impl_;
+        return p.link_lost.load(std::memory_order_relaxed) &&
+               p.link_lost.exchange(false, std::memory_order_acq_rel) ? 1 : 0;
+      }, nullptr
   };
   ops = &operations;
 }
@@ -195,7 +204,12 @@ wl_err_t PacketUsbAdapter::attach(const wl_transport_attach_t &layout) {
   p.maximum_frame = layout.rx_wire_max;
   if (!p.maximum_frame || p.maximum_frame >= p.read_size) return WL_ERR_INVALID_ARG;
   const auto &config = p.config;
-  p.owner_driven = (config.wake == nullptr);
+  p.has_session = layout.session_role != WL_SESSION_NONE;
+  p.link_lost.store(false, std::memory_order_relaxed);
+  // An external Session command must interrupt a quiet owner's wait (in
+  // particular CLOSE). A blocking owner-side libusb poll has no such wake.
+  p.owner_driven = !config.wake &&
+      !(layout.session_role == WL_SESSION_CLIENT && config.usb.run_event_thread);
   p.polled_in_wait = false;
   p.activity_latched.store(false, std::memory_order_relaxed);
   auto usb = config.usb;

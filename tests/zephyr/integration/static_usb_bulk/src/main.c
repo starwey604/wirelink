@@ -17,11 +17,19 @@ static void wake(void *user) {
   if (on_wake != NULL) on_wake();
 }
 
+static wl_session_close_reason_t close_reason;
+static void session_closed(void *user, uint32_t peer, wl_session_close_reason_t reason) {
+  ARG_UNUSED(user);
+  zassert_equal(peer, 123U);
+  close_reason = reason;
+}
+
 static void init(wl_node_t *node, wl_zephyr_usb_bulk_t *adapter,
-                  uint8_t *rx, uint32_t instance) {
+                  uint8_t *rx, uint32_t instance, wl_endpoint_session_t *session) {
   disable_calls = enable_calls = 0U;
   wl_node_layout_t layout = {.instance = instance, .rx_frame_max = 1036, .rx_wire_max = 1036,
-      .tx_frame_max = 1036, .tx_wire_max = 1036, .has_tx = 1};
+      .tx_frame_max = 1036, .tx_wire_max = 1036, .has_tx = 1, .session = session,
+      .session_config = {.role = WL_SESSION_SERVER, .lease_ms = 2000, .on_close = session_closed}};
   wl_zephyr_usb_bulk_config_t usb = {.rx = {rx, 4096, 2048}, .wake_consumer = wake};
   zassert_ok(wl_node_bind_transport(node, &layout, wl_zephyr_usb_bulk_transport(adapter, &usb)));
 }
@@ -51,7 +59,8 @@ ZTEST(static_usb_bulk, test_real_class_ownership_and_recovery) {
   configure_descriptor(bulk_descriptor(c, USBD_SPEED_FS, true), 0x83U, 64U);
   configure_descriptor(bulk_descriptor(c, USBD_SPEED_HS, false), 0x04U, 512U);
   configure_descriptor(bulk_descriptor(c, USBD_SPEED_HS, true), 0x85U, 512U);
-  init(&node, &adapter, &rx[0][0], 17U);
+  wl_endpoint_session_t session;
+  init(&node, &adapter, &rx[0][0], 17U, &session);
   zassert_ok(c->api->init(c));
   c->api->enable(c);
   zassert_is_null(take_queued(0x02U), "enable must only publish work to owner");
@@ -123,10 +132,22 @@ ZTEST(static_usb_bulk, test_real_class_ownership_and_recovery) {
   zassert_ok(c->api->request(c, in, 0));
   zassert_equal(wl_packet_tx_take(&node.port, &event), WL_PACKET_CONSUMED | WL_PACKET_DRAINED);
 
-  /* Reconfigure before the old OUT cancellation arrives. */
+  zassert_ok(wl_wire_session_seal(out->data, net_buf_tailroom(out), WL_WIRE_SESSION_OPEN, 123, 1000, 0));
+  out = complete(c, &adapter, out, WL_WIRE_SESSION_FRAME_SIZE, 0);
+  zassert_not_null(out);
+  complete_in_inline = true;
+  zassert_ok(wl_node_step(&node, 10));
+  zassert_equal(wl_node_session_state(&node), WL_SESSION_ACTIVE);
+
+  /* Reconfigure before the old OUT cancellation arrives or the owner steps. */
+  unsigned before_disable = wakes;
   c->api->disable(c);
+  zassert_true(wakes > before_disable && wl_node_readiness(&node, 10).runnable);
   context.status.speed = USBD_SPEED_HS;
   c->api->enable(c);
+  zassert_ok(wl_node_step(&node, 10));
+  zassert_equal(close_reason, WL_SESSION_CLOSE_LINK_LOST);
+  zassert_equal(wl_node_session_state(&node), WL_SESSION_IDLE);
   zassert_ok(wl_zephyr_usb_bulk_service(&adapter));
   zassert_ok(c->api->request(c, out, -ECONNABORTED));
   zassert_ok(wl_zephyr_usb_bulk_service(&adapter));
@@ -185,7 +206,7 @@ ZTEST(static_usb_bulk, test_real_class_ownership_and_recovery) {
   zassert_equal(wl_packet_tx_take(&node.port, &event), WL_PACKET_TX_ERROR | WL_PACKET_CONSUMED | WL_PACKET_DRAINED);
   zassert_true(wl_packet_quiescent(&node.port));
   zassert_ok(wl_zephyr_usb_bulk_deinit(&adapter));
-  init(&node, &adapter, &rx[0][0], 18U);
+  init(&node, &adapter, &rx[0][0], 18U, NULL);
   zassert_equal(wl_packet_tx_publish(&node.port, token, WL_PACKET_DRAINED), WL_ERR_NOT_FOUND);
   zassert_ok(wl_zephyr_usb_bulk_stop(&adapter));
   zassert_ok(wl_zephyr_usb_bulk_deinit(&adapter));
@@ -211,7 +232,7 @@ static struct usbd_class_data *event_begin(uint32_t instance) {
   complete_out_inline = false;
   complete_in_inline = false;
   k_sem_reset(&owner_wake);
-  init(&event_node, &event_adapter, &event_rx[0][0], instance);
+  init(&event_node, &event_adapter, &event_rx[0][0], instance, NULL);
   unsigned before = wakes;
   c->api->enable(c);
   zassert_true(wakes > before, "enable must signal the owner");
@@ -356,7 +377,7 @@ ZTEST(static_usb_bulk, test_last_callback_wakes_after_stats_and_silence) {
   complete_in_inline = false;
   event_adapter.cycle_counter = NULL;
   k_sem_reset(&owner_wake);
-  init(&event_node, &event_adapter, &event_rx[0][0], 104U);
+  init(&event_node, &event_adapter, &event_rx[0][0], 104U, NULL);
   c->api->enable(c);
   zassert_ok(k_sem_take(&owner_wake, K_NO_WAIT));
   wl_packet_token_t token;
@@ -370,7 +391,7 @@ ZTEST(static_usb_bulk, test_last_callback_wakes_after_stats_and_silence) {
   after_buffer_free = NULL; on_wake = NULL;
   zassert_true(final_deinit);
   zassert_ok(k_sem_take(&owner_wake, K_NO_WAIT), "last wake must signal physical stop");
-  init(&event_node, &event_adapter, &event_rx[0][0], 105U);
+  init(&event_node, &event_adapter, &event_rx[0][0], 105U, NULL);
   zassert_ok(wl_zephyr_usb_bulk_stop(&event_adapter));
   zassert_ok(wl_zephyr_usb_bulk_deinit(&event_adapter));
 }
@@ -387,7 +408,7 @@ ZTEST(static_usb_bulk, test_lifecycle_last_port_notify_allows_deinit) {
   complete_in_inline = false;
   event_adapter.cycle_counter = NULL;
   k_sem_reset(&owner_wake);
-  init(&event_node, &event_adapter, &event_rx[0][0], 107U);
+  init(&event_node, &event_adapter, &event_rx[0][0], 107U, NULL);
   c->api->enable(c);
   zassert_ok(k_sem_take(&owner_wake, K_NO_WAIT));
   disable_result = -EIO;
@@ -502,6 +523,7 @@ ZTEST(static_usb_bulk, test_standalone_early_enable_and_node_poll) {
   zassert_equal(received, 3U);
 
   c->api->disable(c);
+  zassert_false(wl_zephyr_usb_bulk_ready(&adapter), "stateless disable owes no link-loss work");
   zassert_ok(wl_zephyr_usb_bulk_device_disable());
   zassert_ok(wl_zephyr_usb_bulk_device_disable(), "already disabled");
   zassert_equal(wl_node_close(&poll_node, 0), WL_ERR_WOULD_BLOCK);

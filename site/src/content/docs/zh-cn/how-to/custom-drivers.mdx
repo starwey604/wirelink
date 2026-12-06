@@ -112,6 +112,8 @@ static wl_err_t sensor_tx_write(sensor_node_t *self, const uint8_t *data, size_t
 | **`service(self, now_ms)`** | 可选 | Owner 侧收发推进（纯中断或后台线程驱动可置 `NULL`）。`wl_node_step` 会先调用 `service` 再推进状态机。 |
 | **`readiness(self, now_ms)`** / **`wait(self, max_ms)`** | 可选 | 报告驱动自身就绪状态/下次重试截止时间，以及带上限的阻塞等待（裸机轮询驱动可置 `NULL`）。 |
 | **`stop(self)`** | 可选 | 请求停止收发：`WL_OK` 表示生产者和异步回调均已停稳可释放；`WL_ERR_WOULD_BLOCK` 表示尚在回收缓冲（Owner 将持续推进并重试关闭）；其他错误（如 `WL_ERR_IO`）原样上报。 |
+| **`take_link_loss(self)`** | 可选 | 读取并清除底层物理断链锁存事件（如 USB 总线拔出或复位），供租约会话立即以 `WL_SESSION_CLOSE_LINK_LOST` 回收资源而不必等待租期超时。 |
+| **`reset_peer(self)`** | 可选 | 在租约会话断开时释放动态学习的远端地址绑定（如 `learn_peer = true` 的 UDP 服务端），显式固定对端则保持不变。 |
 
 ### 2. 接收路径的两档实现
 

@@ -35,7 +35,8 @@ struct Fixture : wl_transport_t {
       nullptr, [](wl_transport_t *, const wl_transport_attach_t *) -> wl_err_t { return WL_OK; },
       nullptr, [](wl_transport_t *self) { static_cast<Fixture *>(self)->executor.notify(); },
       service, nullptr, nullptr,
-      [](wl_transport_t *self) -> wl_err_t { ++static_cast<Fixture *>(self)->stop_calls; return WL_OK; }
+      [](wl_transport_t *self) -> wl_err_t { ++static_cast<Fixture *>(self)->stop_calls; return WL_OK; },
+      nullptr, nullptr
     };
     ops = &operations;
     wl_node_layout_t layout{};

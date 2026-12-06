@@ -4,6 +4,7 @@
 #include "wirelink/host/executor.hpp"
 #include "probe.h"
 #include <cstdlib>
+#include <cstring>
 #include <atomic>
 #include <cstdio>
 #include <new>
@@ -79,7 +80,240 @@ static wirelink::Session connect(Server &server) {
   auto result = wirelink::Session::connect(options, {create, destroy});
   require(bool(result)); return std::move(result).value();
 }
+// This probe can vary its lease and withhold an RPC response to simulate a crash.
+struct LeaseProbe {
+  probe_node_t probe{};
+  wl_endpoint_session_t session{};
+  std::atomic<wl_session_close_reason_t> reason{};
+  std::atomic<unsigned> opens{}, requests{};
+  std::atomic<bool> hold{};
+
+  wl_err_t bind(uint8_t role, uint32_t instance, uint32_t lease, wl_transport_t *transport) {
+    wl_node_layout_t layout{};
+    layout.instance = instance;
+    layout.session = &session;
+    layout.session_config = {role, lease,
+      [](void *p, uint32_t) { ++static_cast<LeaseProbe *>(p)->opens; },
+      [](void *p, uint32_t, wl_session_close_reason_t r) { static_cast<LeaseProbe *>(p)->reason = r; },
+      this};
+    layout.rx_storage = probe.rx[0]; layout.rx_storage_size = sizeof(probe.rx);
+    layout.rx_frame_max = layout.rx_wire_max = PROBE_RX_FRAME_MAX;
+    layout.tx_frame_max = layout.tx_wire_max = PROBE_TX_FRAME_MAX;
+    layout.storage = {probe.requests[0], probe.replies[0], probe.message,
+        sizeof(probe.requests[0]), sizeof(probe.replies[0]), sizeof(probe.message)};
+    layout.route = [](wl_endpoint_t *ep, const wl_wire_frame_t *frame) -> wl_err_t {
+      if (frame->kind != WL_WIRE_RPC_REQ) return wl_endpoint_response(ep, frame);
+      auto *p = reinterpret_cast<LeaseProbe *>(ep);
+      ++p->requests;
+      if (p->hold.load()) return WL_OK;
+      wl_rpc_metadata_t rpc{};
+      require(wl_wire_rpc_read(frame->kind, frame->payload, frame->length, &rpc) == WL_OK);
+      uint8_t slot, *body;
+      size_t capacity;
+      auto err = wl_endpoint_reply_claim(ep, RESPONSE_MESSAGE_ID, &rpc, &slot, &body, &capacity);
+      if (err != WL_OK) return err;
+      require(rpc.length <= capacity);
+      // Probe's request and response each encode one int32 with field ID 1.
+      std::memcpy(body, rpc.body, rpc.length);
+      return wl_endpoint_reply_commit(ep, slot, rpc.length);
+    };
+    return wl_node_bind_transport(&probe.node, &layout, transport);
+  }
+};
+
+static std::atomic<unsigned> destroyed{}, forwarded_opens{}, forwarded_closes{};
+static const wirelink::EndpointFactory lease_factory{
+  [](uint32_t id, wl_transport_t *t, wl_node_t **out) -> wl_err_t {
+    auto p = std::make_unique<LeaseProbe>();
+    auto err = p->bind(WL_SESSION_CLIENT, id, 2000, t);
+    if (err == WL_OK) *out = &p.release()->probe.node;
+    return err;
+  },
+  [](wl_node_t *node) noexcept {
+    require(wl_node_quiescent(node));
+    auto *p = reinterpret_cast<LeaseProbe *>(node);
+    forwarded_opens += p->opens.load();
+    forwarded_closes += p->reason.load() != 0;
+    ++destroyed;
+    delete p;
+  }
+};
+
+struct LeaseServer {
+  wl_udp_t *udp{};
+  LeaseProbe p;
+  wirelink::host::Executor owner;
+  wirelink::UdpOptions options;
+  explicit LeaseServer(uint32_t lease) {
+    wl_udp_config_t config{};
+    config.bind_address = "127.0.0.1";
+    config.learn_peer = true;
+    require(wl_udp_open(&udp, &config, nullptr) == WL_OK);
+    options.peer_port = wl_udp_local_port(udp);
+    require(p.bind(WL_SESSION_SERVER, 0, lease, wl_udp_transport(udp)) == WL_OK);
+    require(owner.initialize(p.probe.node) == WL_OK && owner.start() == WL_OK);
+  }
+  ~LeaseServer() { require(owner.stop() == WL_OK); wl_udp_close(udp); }
+};
+
+template<class Predicate>
+static void until(std::chrono::steady_clock::time_point limit, Predicate done) {
+  while (!done()) {
+    require(std::chrono::steady_clock::now() < limit);
+    std::this_thread::yield();
+  }
+}
+
+static void echo(wirelink::Session &client) {
+  auto call = std::make_shared<Call>(75);
+  require(client.is_open() && client.submit(call, 1000) == WL_OK);
+  require(call->wait_for(1s) && call->result().value() == 75);
+}
+
+static void graceful_reconnect() {
+  LeaseServer server(2000);
+  auto first = wirelink::Session::connect(server.options, lease_factory);
+  require(first);
+  echo(first.value());
+  // Custom transport ownership: reserve a distinct port and transfer the
+  // socket to Session, with the node destruction observable in its deleter.
+  wl_udp_config_t config{};
+  config.bind_address = config.peer_address = "127.0.0.1";
+  config.peer_port = server.options.peer_port;
+  struct Context { wl_udp_t *udp{}; unsigned prior; bool released{}; } ctx{nullptr, destroyed.load()};
+  require(wl_udp_open(&ctx.udp, &config, nullptr) == WL_OK);
+  require(wl_udp_local_port(ctx.udp) != first.value().local_port());
+  const auto limit = std::chrono::steady_clock::now() + 50ms;
+  first.value().close();
+  until(limit, [&] { return server.p.reason == WL_SESSION_CLOSE_PEER; });
+
+  require(std::chrono::steady_clock::now() < limit);
+  ctx.prior = destroyed.load();
+  wirelink::TransportOptions opts;
+  opts.transport = wl_udp_transport(ctx.udp);
+  opts.transport_context = &ctx;
+  opts.destroy_transport = [](void *p) noexcept {
+    auto *c = static_cast<Context *>(p);
+    require(!c->released && destroyed.load() == c->prior + 1);
+    wl_udp_close(c->udp); c->released = true;
+  };
+  auto second = wirelink::Session::connect(opts, lease_factory);
+  require(second && server.p.opens == 2);
+  echo(second.value());
+  second.value().close();
+  require(ctx.released && forwarded_opens == 2 && forwarded_closes == 2);
+}
+
+static void crash_takeover() {
+  LeaseServer server(120);
+  auto first_opts = server.options;
+  struct ClientClock {
+    wl_clock_t real;
+    std::atomic<bool> frozen{};
+    uint32_t stopped_at{};
+  } clock{first_opts.environment.clock};
+  first_opts.environment.clock = {[](void *p) -> uint32_t {
+    auto &c = *static_cast<ClientClock *>(p);
+    return c.frozen.load() ? c.stopped_at : c.real.now_ms(c.real.user_data);
+  }, &clock};
+  auto first = wirelink::Session::connect(first_opts, lease_factory);
+  require(first);
+  echo(first.value());
+  server.options.connect_timeout_ms = 40;
+  auto busy = wirelink::Session::connect(server.options, lease_factory);
+  require(!busy && busy.error().completion.status == WL_ERR_BUSY);
+  // Silence the incumbent without a CLOSE; the server and new client keep ticking.
+  clock.stopped_at = clock.real.now_ms(clock.real.user_data);
+  clock.frozen.store(true);
+  server.options.connect_timeout_ms = 500;
+  auto next = wirelink::Session::connect(server.options, lease_factory);
+  require(next && server.p.reason == WL_SESSION_CLOSE_TIMEOUT && server.p.opens == 2);
+  echo(next.value());
+
+  server.p.hold = true;
+  const auto count = server.p.requests.load();
+  auto pending = std::make_shared<Call>(7);
+  require(next.value().submit(pending, 5000) == WL_OK);
+  until(std::chrono::steady_clock::now() + 1s, [&] { return server.p.requests > count; });
+  require(server.owner.stop() == WL_OK); // Abrupt server stop: no wire CLOSE.
+  require(pending->wait_for(1s));
+  auto result = pending->result();
+  require(!result && result.error().kind == wirelink::ErrorKind::timed_out &&
+          result.error().completion.status == WL_ERR_NOT_CONNECTED);
+  require(!next.value().is_open());
+}
+
+// A silent handshake and a CLOSE held by the driver exercise the two different
+// clocks: connect uses the injected environment, graceful drain uses wall time.
+struct HeldTransport : wl_transport_t {
+  wl_transport_ops_t operations{};
+  wl_packet_port_t *port{};
+  wl_packet_token_t held{};
+  std::atomic<bool> opened{};
+  bool ack{}, reclaimed{};
+  HeldTransport() {
+    ops = &operations;
+    operations.attach = [](wl_transport_t *t, const wl_transport_attach_t *info) -> wl_err_t {
+      static_cast<HeldTransport *>(t)->port = info->port;
+      return WL_OK;
+    };
+    operations.submit = [](wl_transport_t *t, const uint8_t *data, size_t n,
+                           wl_packet_token_t token) -> wl_packet_submit_t {
+      auto &d = *static_cast<HeldTransport *>(t);
+      require(n == WL_WIRE_SESSION_FRAME_SIZE);
+      if (data[2] == WL_WIRE_SESSION_CLOSE) { d.held = token; return WL_PACKET_STARTED; }
+      if (data[2] == WL_WIRE_SESSION_OPEN) {
+        d.opened.store(true);
+        if (d.ack) {
+          uint8_t reply[WL_WIRE_SESSION_FRAME_SIZE];
+          require(wl_wire_session_seal(reply, sizeof(reply), WL_WIRE_SESSION_ACK,
+              wl_wire_get_u32(data + 4), 2000, 0) == WL_OK);
+          require(wl_packet_rx_push(d.port, reply, sizeof(reply)) == WL_OK);
+        }
+      }
+      return WL_PACKET_SENT;
+    };
+    operations.stop = [](wl_transport_t *t) -> wl_err_t {
+      auto &d = *static_cast<HeldTransport *>(t);
+      if (d.held.sequence) {
+        require(wl_packet_tx_publish(d.port, d.held, WL_PACKET_DRAINED) == WL_OK);
+        d.reclaimed = true;
+      }
+      return WL_OK;
+    };
+  }
+};
+
+static void session_deadlines() {
+  HeldTransport silent;
+  wirelink::TransportOptions opts;
+  opts.transport = &silent;
+  opts.connect_timeout_ms = 4000;
+  std::atomic<uint32_t> now{UINT32_MAX - 100U};
+  opts.environment.clock = {[](void *p) { return static_cast<std::atomic<uint32_t> *>(p)->load(); }, &now};
+  std::thread advance([&] {
+    until(std::chrono::steady_clock::now() + 1s, [&] { return silent.opened.load(); });
+    now += opts.connect_timeout_ms;
+  });
+  auto timeout = wirelink::Session::connect(opts, lease_factory);
+  advance.join();
+  require(!timeout && timeout.error().completion.status == WL_ERR_TIMEOUT);
+
+  HeldTransport wedged;
+  wedged.ack = true;
+  opts.transport = &wedged;
+  auto active = wirelink::Session::connect(opts, lease_factory);
+  require(active);
+  const auto began = std::chrono::steady_clock::now();
+  active.value().close();
+  const auto elapsed = std::chrono::steady_clock::now() - began;
+  require(wedged.reclaimed && elapsed >= 20ms && elapsed < 500ms);
+}
+
 int main() {
+  graceful_reconnect();
+  crash_takeover();
+  session_deadlines();
   {
     Server server(true);
     auto client = connect(server);

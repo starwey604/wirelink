@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/udp.h"
-#include "wirelink/wire.h"
+#include "wirelink/endpoint.h"
+#include "wirelink/cobs.h"
+#include "wirelink/crc.h"
+#include <cstring>
 #include <asio.hpp>
 #include <cerrno>
 #include <chrono>
@@ -66,6 +69,7 @@ struct wl_udp : wl_transport_t {
 
   wl_err_t start(const wl_udp_config_t &config, std::error_code &error);
   wl_err_t set_peer(const char *address, uint16_t port_number);
+  void reset_peer();
   void stop();
   wl_err_t service();
   bool ready() const;
@@ -81,17 +85,20 @@ private:
   wl_err_t set_peer(const ::asio::ip::udp::endpoint &endpoint, std::error_code &error,
                     bool learned = false);
   void reject_rx();
+  void reject_session(const ::asio::ip::udp::endpoint &, uint32_t id, wl_err_t reason);
+  bool disconnect_peer(std::error_code &error);
   wl_err_t publish_rx(size_t received, const ::asio::ip::udp::endpoint *source);
 
   ::asio::io_context io;
   ::asio::ip::udp::socket socket;
   ::asio::ip::udp::socket wake_socket; // connected to itself; only native send/recv
   native_socket data_handle{}, wake_handle{};
-  ::asio::ip::udp::endpoint peer;
+  ::asio::ip::udp::endpoint peer, bound;
   bool connected{}, verify_source_until_empty{};
   size_t maximum_datagram_size{}, maximum_tx_datagram_size{}, maximum_rx_frame{};
   unsigned service_budget{};
-  bool learn_peer{};
+  bool learn_peer{}, peer_learned{}, session_server{};
+  uint8_t framing{};
   wl_err_t (*decode)(uint8_t *, size_t, size_t *){};
   wl_packet_claim_t rx_claim{};
   bool rx_claimed{};
@@ -150,6 +157,8 @@ wl_err_t wl_udp::start(const wl_udp_config_t &config, std::error_code &error) {
 
   socket = std::move(pending_socket);
   data_handle = socket.native_handle();
+  bound = socket.local_endpoint(error);
+  if (error) return WL_ERR_IO;
   maximum_datagram_size = config.maximum_datagram_size;
   maximum_tx_datagram_size = config.maximum_tx_datagram_size;
   service_budget = config.service_budget ? config.service_budget : 8;
@@ -170,26 +179,22 @@ wl_err_t wl_udp::attach(const wl_transport_attach_t &info) {
   maximum_datagram_size = rx;
   maximum_tx_datagram_size = tx;
   port = info.port;
+  session_server = info.session_role == WL_SESSION_SERVER;
+  framing = info.framing;
   started = true;
   return WL_OK;
 }
 
 wl_err_t wl_udp::set_peer(const ::asio::ip::udp::endpoint &endpoint, std::error_code &error,
                           bool learned) {
-  if (!connected || peer != endpoint) {
+  if (learned && session_server) {
+    // A connected UDP socket hides competing OPENs in the kernel. Keep this
+    // listener bound and use sendto for its incumbent and admission replies.
+    peer = endpoint;
+    have_peer = true;
+  } else if (!connected || peer != endpoint) {
 #if defined(__APPLE__) || defined(__FreeBSD__)
-    if (connected) {
-      sockaddr unspec{};
-      unspec.sa_len = sizeof(unspec);
-      unspec.sa_family = AF_UNSPEC;
-      // BSD may disconnect successfully, then reject the unspecified address.
-      if (::connect(data_handle, &unspec, sizeof(unspec)) < 0 &&
-          errno != EAFNOSUPPORT && errno != EINVAL) {
-        error = std::error_code(errno, std::system_category());
-        return WL_ERR_IO;
-      }
-      connected = false;
-    }
+    if (connected && !disconnect_peer(error)) return WL_ERR_IO;
 #endif
     socket.connect(endpoint, error);
     if (error && !learned) {
@@ -210,9 +215,56 @@ wl_err_t wl_udp::set_peer(const ::asio::ip::udp::endpoint &endpoint, std::error_
     // connect does not remove datagrams already queued from other sources.
     verify_source_until_empty = connected;
   }
+  peer_learned = learned;
   tx_blocked = false;
   if (port) wl_packet_activity(port);
   return WL_OK;
+}
+
+bool wl_udp::disconnect_peer(std::error_code &error) {
+#if defined(_WIN32)
+  sockaddr_storage address{};
+  address.ss_family = static_cast<ADDRESS_FAMILY>(bound.protocol().family());
+  auto *unspec = reinterpret_cast<sockaddr *>(&address);
+  const auto size = static_cast<int>(bound.size());
+#else
+  sockaddr address{};
+  auto *unspec = &address;
+  const auto size = sizeof(address);
+  unspec->sa_family = AF_UNSPEC;
+#if defined(__APPLE__) || defined(__FreeBSD__)
+  unspec->sa_len = size;
+#endif
+#endif
+  if (::connect(data_handle, unspec, size) < 0) {
+    const int code = socket_error();
+#if defined(__APPLE__) || defined(__FreeBSD__)
+    // BSD may disconnect successfully, then reject the unspecified address.
+    if (code != EAFNOSUPPORT && code != EINVAL)
+#endif
+    {
+      error = std::error_code(code, std::system_category());
+      return false;
+    }
+  }
+  connected = false;
+  // AF_UNSPEC may also release an OS-assigned local port (Linux).
+  auto local = socket.local_endpoint(error);
+  if (!error && !local.port()) socket.bind(bound, error);
+  return !error;
+}
+
+void wl_udp::reset_peer() {
+  if (!started || !have_peer || !peer_learned) return;
+  std::error_code error;
+  if (connected && !disconnect_peer(error)) { ++stats.errors; return; }
+  have_peer = peer_learned = verify_source_until_empty = tx_blocked = false;
+  peer = {};
+  // Committed datagrams no longer carry their source address. In particular,
+  // never let an OPEN queued behind CLOSE establish a peer we just forgot.
+  wl_packet_borrow_t stale{};
+  while (wl_packet_rx_borrow(port, &stale) == WL_OK)
+    (void)wl_packet_rx_release(port, &stale);
 }
 
 wl_err_t wl_udp::set_peer(const char *address, uint16_t port_number) {
@@ -268,10 +320,57 @@ void wl_udp::reject_rx() {
   ++stats.rejected;
 }
 
+// Best-effort admission reply to the datagram source, never to the incumbent.
+void wl_udp::reject_session(const ::asio::ip::udp::endpoint &source, uint32_t id, wl_err_t reason) {
+  constexpr size_t size = WL_WIRE_SESSION_FRAME_SIZE;
+  uint8_t native[size + 2], wire[size + 4];
+  (void)wl_wire_session_seal(native, size, WL_WIRE_SESSION_REJECT, id, 0, reason);
+  const uint8_t *data = native;
+  size_t n = size;
+  if (framing == WL_NODE_COBS_CRC16) {
+    const uint16_t crc = wl_crc16_ccitt_false(native, size);
+    native[size] = static_cast<uint8_t>(crc >> 8);
+    native[size + 1] = static_cast<uint8_t>(crc);
+    if (wl_cobs_encode(native, sizeof(native), wire, sizeof(wire) - 1, &n) != WL_OK) return;
+    wire[n++] = 0;
+    data = wire;
+  } else if (framing == WL_NODE_LENGTH16) {
+    wire[0] = size;
+    wire[1] = 0;
+    std::memcpy(wire + 2, native, size);
+    data = wire;
+    n += 2;
+  }
+  std::error_code error;
+  if (n <= maximum_tx_datagram_size && socket.send_to(::asio::buffer(data, n), source, 0, error) == n)
+    ++stats.sent;
+}
+
 wl_err_t wl_udp::publish_rx(size_t received, const ::asio::ip::udp::endpoint *source) {
   if (decode && (decode(rx_claim.span.data, received, &received) != WL_OK || received > maximum_rx_frame)) {
     reject_rx();
     return WL_OK;
+  }
+  if (session_server && learn_peer && source && (!have_peer || *source != peer)) {
+    wl_wire_frame_t frame{};
+    wl_session_frame_t control{};
+    wl_rpc_metadata_t rpc{};
+    uint32_t id = 0;
+    bool open = false;
+    if (wl_wire_frame_read(rx_claim.span.data, received, &frame) == WL_OK) {
+      if (frame.kind == WL_WIRE_SESSION && wl_wire_session_read(&frame, &control) == WL_OK) {
+        open = control.op == WL_WIRE_SESSION_OPEN;
+        if (open || control.op == WL_WIRE_SESSION_PING) id = control.session;
+      } else if (frame.kind == WL_WIRE_RPC_REQ &&
+                 wl_wire_rpc_read(frame.kind, frame.payload, frame.length, &rpc) == WL_OK) {
+        id = rpc.session;
+      }
+    }
+    if (have_peer || !open) {
+      if (id) reject_session(*source, id, have_peer ? WL_ERR_BUSY : WL_ERR_NOT_CONNECTED);
+      reject_rx();
+      return WL_OK;
+    }
   }
   if (!have_peer) {
     wl_wire_frame_t frame{};
@@ -375,7 +474,7 @@ wl_err_t wl_udp::service() {
         return WL_ERR_IO;
       }
       if (err || !received || received > maximum_datagram_size ||
-          (have_peer && source != peer)) {
+          (have_peer && source != peer && !(session_server && peer_learned))) {
         reject_rx();
         continue;
       }
@@ -482,7 +581,8 @@ const wl_transport_ops_t udp_ops{
   [](wl_transport_t *self) -> wl_err_t {
     static_cast<wl_udp *>(self)->stop();
     return WL_OK;
-  }
+  },
+  nullptr, [](wl_transport_t *self) { static_cast<wl_udp *>(self)->reset_peer(); }
 };
 }
 

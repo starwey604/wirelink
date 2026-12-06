@@ -93,7 +93,234 @@ static wl_err_t call(int value, wl_call_handle_t *handle) {
   return session_call_execute_ex(&client.endpoint, &request, now, 100,
     completed, NULL, handle);
 }
+/* A native packet link driven entirely by the owner's simulated clock. The
+ * server's destination is selected explicitly when testing a second instance. */
+typedef struct {
+  wl_node_t node;
+  wl_endpoint_session_t session;
+  model_transport_t transport;
+  wl_transport_ops_t ops;
+  wl_node_t *destination;
+  uint8_t rx[2][32];
+  unsigned opens, closes, resets, routed, pings, rejects;
+  uint32_t opened_peer, closed_peer;
+  wl_session_close_reason_t reason;
+  int lost;
+} lease_node_t;
+
+static wl_packet_submit_t forward_packet(void *user, const uint8_t *data, size_t length,
+                                         wl_packet_token_t token) {
+  lease_node_t *n = user;
+  (void)token;
+  if (data[1] == WL_WIRE_SESSION) {
+    if (data[2] == WL_WIRE_SESSION_PING) ++n->pings;
+    if (data[2] == WL_WIRE_SESSION_REJECT) ++n->rejects;
+  }
+  if (!n->destination) return WL_PACKET_SENT; /* Black hole. */
+  wl_err_t error = wl_node_rx_packet(n->destination, data, length);
+  return error == WL_OK ? WL_PACKET_SENT :
+         error == WL_ERR_WOULD_BLOCK ? WL_PACKET_BUSY : WL_PACKET_FAILED;
+}
+
+static void opened(void *user, uint32_t peer) {
+  lease_node_t *n = user;
+  ++n->opens;
+  n->opened_peer = peer;
+}
+
+static void closed(void *user, uint32_t peer, wl_session_close_reason_t reason) {
+  lease_node_t *n = user;
+  ++n->closes;
+  n->closed_peer = peer;
+  n->reason = reason;
+}
+
+static int take_loss(wl_transport_t *transport) {
+  lease_node_t *n = ((model_transport_t *)transport)->context;
+  int edge = n->lost;
+  n->lost = 0;
+  return edge;
+}
+
+static void reset_peer(wl_transport_t *transport) {
+  lease_node_t *n = ((model_transport_t *)transport)->context;
+  ++n->resets;
+}
+
+static wl_err_t count_route(wl_endpoint_t *ep, const wl_wire_frame_t *frame) {
+  lease_node_t *n = (lease_node_t *)ep;
+  (void)frame;
+  ++n->routed;
+  return WL_OK;
+}
+
+static int bind_lease(lease_node_t *n, uint8_t role, uint32_t id, uint32_t lease) {
+  n->ops = model_transport_ops;
+  n->ops.reset_peer = reset_peer;
+  n->ops.take_link_loss = take_loss;
+  n->transport = (model_transport_t){.base = {&n->ops}, .sink = forward_packet, .context = n};
+  wl_node_layout_t layout = {.instance = id, .session = role == WL_SESSION_NONE ? NULL : &n->session,
+      .session_config = {.role = role, .lease_ms = lease, .session_user = n,
+                         .on_open = opened, .on_close = closed},
+      .rx_storage = n->rx[0], .rx_storage_size = sizeof(n->rx), .rx_unit_size = 32,
+      .rx_wire_max = 31, .tx_wire_max = 31, .route = count_route};
+  CHECK(wl_node_bind_transport(&n->node, &layout, &n->transport.base) == WL_OK);
+  CHECK(wl_node_session_role(&n->node) == role);
+  return 0;
+}
+
+static int exchange(lease_node_t *c, lease_node_t *s, uint32_t tick) {
+  CHECK(wl_node_step(&c->node, tick) == WL_OK);
+  CHECK(wl_node_step(&s->node, tick) == WL_OK);
+  CHECK(wl_node_step(&c->node, tick) == WL_OK);
+  return 0;
+}
+
+static int test_leases(void) {
+  static lease_node_t a, b, s;
+  CHECK(!bind_lease(&a, WL_SESSION_NONE, 5, 0));
+  a.lost = 1;
+  uint8_t open[WL_WIRE_SESSION_FRAME_SIZE];
+  CHECK(wl_wire_session_seal(open, sizeof(open), WL_WIRE_SESSION_OPEN, 2, 45, 0) == WL_OK);
+  CHECK(wl_node_rx_packet(&a.node, open, sizeof(open)) == WL_OK);
+  CHECK(wl_node_step(&a.node, 0) == WL_ERR_NOT_SUPPORTED && !a.routed && a.lost);
+  CHECK(wl_node_close(&a.node, 0) == WL_OK);
+  a.lost = 0;
+  CHECK(!bind_lease(&a, WL_SESSION_CLIENT, 1, 45));
+  CHECK(!bind_lease(&s, WL_SESSION_SERVER, 3, 30));
+  CHECK(!bind_lease(&b, WL_SESSION_CLIENT, 2, 45));
+  a.destination = b.destination = &s.node;
+  s.destination = &b.node;
+  uint8_t msg[] = {0x57, WL_WIRE_MSG, 1, 0};
+  uint8_t request[] = {0x57, WL_WIRE_RPC_REQ, 1, 0, 2, 0, 0, 0, 1, 0, 0, 0};
+  CHECK(wl_node_rx_packet(&s.node, msg, sizeof(msg)) == WL_OK);
+  CHECK(wl_node_rx_packet(&s.node, request, sizeof(request)) == WL_OK);
+  uint32_t base = UINT32_MAX - 16U;
+  CHECK(wl_node_step(&s.node, base) == WL_OK && !s.routed);
+  b.destination = NULL;
+  CHECK(wl_node_step(&b.node, base) == WL_OK);
+  CHECK(wl_node_session_reject_status(&b.node) == WL_ERR_NOT_CONNECTED);
+  b.destination = &s.node;
+  s.destination = &a.node;
+  CHECK(!exchange(&a, &s, base));
+  CHECK(a.opens == 1 && s.opens == 1 && s.opened_peer == 1 && a.opened_peer == 1);
+  CHECK(wl_node_peer_session(&s.node) == 1 && a.session.granted_lease_ms == 30);
+  CHECK(wl_node_readiness(&a.node, base).next_deadline_ms == 10);
+  CHECK(wl_node_readiness(&s.node, base).next_deadline_ms == 30);
+
+  for (unsigned i = 1; i <= 300; ++i) CHECK(!exchange(&a, &s, base + i));
+  CHECK(a.pings == 30 && !a.closes && !s.closes);
+  a.destination = NULL; /* Continue running the client, but drop its keepalives. */
+  for (unsigned i = 301; i <= 325; ++i) CHECK(wl_node_step(&a.node, base + i) == WL_OK);
+  CHECK(a.pings == 32 && !a.closes);
+  /* Only the incumbent's request renews the lease; MSG has no identity. */
+  uint32_t t = base + 325;
+  request[4] = 1;
+  CHECK(wl_node_rx_packet(&s.node, request, sizeof(request)) == WL_OK);
+  CHECK(wl_node_step(&s.node, t) == WL_OK && s.routed == 1);
+  CHECK(wl_node_readiness(&s.node, t).next_deadline_ms == 30);
+  CHECK(wl_node_rx_packet(&s.node, msg, sizeof(msg)) == WL_OK);
+  CHECK(wl_node_step(&s.node, t + 1) == WL_OK && s.routed == 2);
+  CHECK(wl_node_readiness(&s.node, t + 1).next_deadline_ms == 29);
+
+  s.destination = &b.node;
+  request[4] = 2;
+  CHECK(wl_node_rx_packet(&s.node, request, sizeof(request)) == WL_OK);
+  CHECK(wl_node_step(&s.node, t + 2) == WL_OK);
+  CHECK(wl_node_step(&b.node, t + 2) == WL_OK);
+  CHECK(wl_node_session_reject_status(&b.node) == WL_ERR_BUSY && s.routed == 2);
+  unsigned rejects = s.rejects;
+  CHECK(!exchange(&b, &s, t + 3) && s.rejects == rejects + 1);
+  CHECK(wl_node_session_state(&b.node) == WL_SESSION_CONNECTING);
+  CHECK(wl_node_session_reject_status(&b.node) == WL_ERR_BUSY);
+  CHECK(wl_node_peer_session(&s.node) == 1 && s.opens == 1);
+  CHECK(wl_node_step(&a.node, t + 5) == WL_OK);
+  CHECK(a.reason == WL_SESSION_CLOSE_TIMEOUT && a.closes == 1);
+  for (unsigned i = 4; i <= 47; ++i) CHECK(!exchange(&b, &s, t + i));
+  CHECK(s.reason == WL_SESSION_CLOSE_TIMEOUT && s.closed_peer == 1 && s.resets == 1);
+  CHECK(wl_node_session_state(&b.node) == WL_SESSION_ACTIVE && b.opens == 1);
+  CHECK(wl_node_session_reject_status(&b.node) == 0 && wl_node_peer_session(&s.node) == 2);
+  CHECK(s.opens == 2);
+  CHECK(wl_node_session_close(&b.node) == WL_OK);
+  CHECK(wl_node_session_state(&b.node) == WL_SESSION_CLOSING && !b.closes);
+  CHECK(!exchange(&b, &s, t + 47));
+  CHECK(b.reason == WL_SESSION_CLOSE_LOCAL && b.closes == 1);
+  CHECK(s.reason == WL_SESSION_CLOSE_PEER && s.closed_peer == 2 && s.resets == 2);
+  CHECK(wl_node_session_state(&b.node) == WL_SESSION_IDLE);
+
+  CHECK(wl_node_close(&b.node, t + 47) == WL_OK);
+  CHECK(!bind_lease(&b, WL_SESSION_CLIENT, 4, 45));
+  CHECK(!exchange(&b, &s, t + 47));
+  s.lost = 1;
+  CHECK(wl_node_step(&s.node, t + 47) == WL_OK && s.reason == WL_SESSION_CLOSE_LINK_LOST);
+  CHECK(s.resets == 3 && s.closed_peer == 4 && !s.lost);
+  CHECK(wl_node_close(&s.node, t + 47) == WL_OK && wl_node_close(&a.node, t + 47) == WL_OK);
+  CHECK(wl_node_close(&b.node, t + 47) == WL_OK && b.reason == WL_SESSION_CLOSE_LOCAL);
+  return 0;
+}
+
+/* Generated bind entry points own all session storage and callback wiring. */
+static lease_client_node_t host;
+static lease_server_node_t device;
+static uint32_t timed_out_peer;
+static int32_t rpc_output;
+
+static wl_err_t host_write(lease_client_node_t *self, const uint8_t *data, size_t length) {
+  (void)self;
+  return wl_node_rx_packet(&device.node, data, length);
+}
+static wl_err_t device_write(lease_server_node_t *self, const uint8_t *data, size_t length) {
+  (void)self;
+  return wl_node_rx_packet(&host.node, data, length);
+}
+static void host_open(void *user, uint32_t peer) {
+  *(uint32_t *)user = peer;
+}
+int32_t lease_server_on_execute(lease_server_node_t *self, const request_t *request,
+                                response_t *response) {
+  if (self != &device) return WL_ERR_INVALID_ARG;
+  response->output = request->input + 1;
+  return WL_OK;
+}
+static void host_response(lease_client_node_t *self, wl_rpc_result_t value,
+                          const response_t *response) {
+  if (self == &host && value.outcome == WL_RPC_SUCCESS && response)
+    rpc_output = response->output;
+}
+void lease_server_on_session_close(lease_server_node_t *self, uint32_t peer,
+                                   wl_session_close_reason_t reason) {
+  if (self == &device && reason == WL_SESSION_CLOSE_TIMEOUT) timed_out_peer = peer;
+}
+
+static int generated_session(void) {
+  uint32_t opened_peer = 0;
+  const lease_client_handlers_t handlers = {.on_session_open = host_open};
+  const request_t request = {.input = 41};
+  CHECK(lease_server_bind_sync_instance(&device, 22, device_write) == WL_OK);
+  CHECK(lease_client_bind_sync_instance(&host, 11, host_write, &handlers, &opened_peer) == WL_OK);
+  CHECK(lease_client_call_execute(&host, &request, host_response) == WL_ERR_NOT_CONNECTED);
+  CHECK(wl_node_step(&host.node, 0) == WL_OK);
+  CHECK(wl_node_step(&device.node, 0) == WL_OK);
+  CHECK(wl_node_step(&host.node, 0) == WL_OK && opened_peer == 11);
+  CHECK(wl_node_peer_session(&device.node) == 11);
+
+  /* At 9 ms no keepalive is due. Only Execute renews the 30 ms server lease. */
+  CHECK(lease_client_call_execute(&host, &request, host_response) == WL_OK);
+  CHECK(wl_node_step(&host.node, 9) == WL_OK);
+  CHECK(wl_node_step(&device.node, 9) == WL_OK);
+  CHECK(wl_node_step(&host.node, 9) == WL_OK && rpc_output == 42);
+  CHECK(wl_node_step(&device.node, 38) == WL_OK);
+  CHECK(wl_node_session_state(&device.node) == WL_SESSION_ACTIVE && timed_out_peer == 0);
+  CHECK(wl_node_step(&device.node, 39) == WL_OK);
+  CHECK(wl_node_session_state(&device.node) == WL_SESSION_IDLE && timed_out_peer == 11);
+  CHECK(wl_node_close(&host.node, 39) == WL_OK);
+  CHECK(wl_node_close(&device.node, 39) == WL_OK);
+  return 0;
+}
+
 int session_run(wl_session_source_t native) {
+  CHECK(generated_session() == 0);
+  CHECK(test_leases() == 0);
   wl_session_source_t source = {next_identity, NULL};
   wl_call_handle_t old, current;
   uint32_t sentinel = 42;

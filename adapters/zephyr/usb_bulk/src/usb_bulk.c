@@ -5,6 +5,7 @@
 
 #include "wirelink/zephyr/usb_bulk.h"
 #include "wirelink/zephyr/detail/timeout.h"
+#include "wirelink/endpoint.h"
 
 #include <errno.h>
 #include <string.h>
@@ -22,6 +23,7 @@ static const wl_transport_ops_t transport_ops;
 enum adapter_flag {
   ADAPTER_INITIALIZED,
   ADAPTER_ENABLED,
+  ADAPTER_LINK_LOST,
   ADAPTER_RX_ACTIVE,
   ADAPTER_RX_REARM,
   ADAPTER_TX_ACTIVE,
@@ -31,6 +33,7 @@ enum adapter_flag {
   ADAPTER_RECOVERY_REQUESTED,
   ADAPTER_RECOVERY_DISABLED,
   ADAPTER_STOPPING,
+  ADAPTER_HAS_SESSION,
 };
 
 struct bulk_descriptors {
@@ -414,7 +417,9 @@ static void bulk_disable(struct usbd_class_data *class_data) {
     atomic_inc(&adapter->callbacks_active);
     if (atomic_test_bit(&adapter->flags, ADAPTER_RX_ACTIVE))
       atomic_set_bit(&adapter->flags, ADAPTER_RX_CANCEL_EXPECTED);
-    atomic_clear_bit(&adapter->flags, ADAPTER_ENABLED);
+    if (atomic_test_and_clear_bit(&adapter->flags, ADAPTER_ENABLED) &&
+        atomic_test_bit(&adapter->flags, ADAPTER_HAS_SESSION))
+      atomic_set_bit(&adapter->flags, ADAPTER_LINK_LOST);
   }
   k_spin_unlock(&class_lock, key);
   if (adapter != NULL) {
@@ -597,7 +602,8 @@ static wl_err_t initialize(wl_zephyr_usb_bulk_t *adapter, const wl_zephyr_usb_bu
   adapter->cycle_counter = value.cycle_counter;
   k_sem_init(&adapter->wake, 0, 1);
   private_data.adapter = adapter;
-  atomic_set_bit(&adapter->flags, ADAPTER_INITIALIZED);
+  atomic_set(&adapter->flags, BIT(ADAPTER_INITIALIZED) |
+             (info->session_role != WL_SESSION_NONE ? BIT(ADAPTER_HAS_SESSION) : 0));
   bool enabled = private_data.early_enabled;
   if (enabled) apply_enabled(adapter, &private_data);
   k_spin_unlock(&class_lock, key);
@@ -647,7 +653,7 @@ int wl_zephyr_usb_bulk_ready(const wl_zephyr_usb_bulk_t *adapter) {
   if (adapter == NULL) return 0;
   const atomic_val_t flags = atomic_get(&adapter->flags);
   return (flags & BIT(ADAPTER_INITIALIZED)) &&
-      ((flags & BIT(ADAPTER_RX_FAULT_PENDING)) ||
+      ((flags & (BIT(ADAPTER_RX_FAULT_PENDING) | BIT(ADAPTER_LINK_LOST))) ||
        (owner_rearm_pending(flags) && wl_packet_rx_available(adapter->port)));
 }
 
@@ -659,7 +665,8 @@ static bool stopped(const wl_zephyr_usb_bulk_t *adapter) {
 
 static void detach(wl_zephyr_usb_bulk_t *adapter) {
   private_data.adapter = NULL;
-  atomic_clear_bit(&adapter->flags, ADAPTER_INITIALIZED);
+  atomic_and(&adapter->flags, ~(BIT(ADAPTER_INITIALIZED) | BIT(ADAPTER_HAS_SESSION) |
+                                BIT(ADAPTER_LINK_LOST)));
 }
 
 static wl_err_t stop(wl_zephyr_usb_bulk_t *adapter, bool detach_when_stopped) {
@@ -736,6 +743,8 @@ int wl_zephyr_usb_bulk_recover(wl_zephyr_usb_bulk_t *adapter) {
       atomic_clear_bit(&adapter->flags, ADAPTER_RECOVERY_REQUESTED);
       return WL_ERR_IO;
     }
+    if (atomic_test_bit(&adapter->flags, ADAPTER_HAS_SESSION))
+      atomic_set_bit(&adapter->flags, ADAPTER_LINK_LOST);
     atomic_set_bit(&adapter->flags, ADAPTER_RECOVERY_DISABLED);
   }
   result = usbd_enable(context);
@@ -872,11 +881,17 @@ static wl_err_t transport_stop(wl_transport_t *transport) {
   return stop((wl_zephyr_usb_bulk_t *)transport, true);
 }
 
+static int transport_take_link_loss(wl_transport_t *transport) {
+  wl_zephyr_usb_bulk_t *adapter = (wl_zephyr_usb_bulk_t *)transport;
+  return (atomic_get(&adapter->flags) & BIT(ADAPTER_LINK_LOST)) != 0 &&
+         atomic_test_and_clear_bit(&adapter->flags, ADAPTER_LINK_LOST);
+}
+
 static const wl_transport_ops_t transport_ops = {
   .configure_rx = transport_configure_rx,
   .attach = transport_attach, .submit = transport_submit, .notify = transport_notify,
   .service = transport_service, .readiness = transport_readiness,
-  .wait = transport_wait, .stop = transport_stop,
+  .wait = transport_wait, .stop = transport_stop, .take_link_loss = transport_take_link_loss,
 };
 
 wl_transport_t *wl_zephyr_usb_bulk_transport(wl_zephyr_usb_bulk_t *adapter,

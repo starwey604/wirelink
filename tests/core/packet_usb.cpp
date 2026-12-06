@@ -85,7 +85,62 @@ tl::expected<void, std::error_code> UsbBulkDevice::async_write_borrowed(
   return {};
 }
 
+static void usb_session(bool lose_link) {
+  using namespace wirelink::astrial;
+  PacketUsbAdapter adapter(PacketUsbConfig{});
+  wl_node_t node{};
+  wl_endpoint_session_t session{};
+  struct Events { unsigned messages{}; wl_session_close_reason_t reason{}; } events;
+  wl_node_layout_t layout{};
+  layout.instance = 19;
+  layout.rx_frame_max = layout.rx_wire_max = layout.tx_frame_max = layout.tx_wire_max = 64;
+  layout.session = &session;
+  layout.session_config = {WL_SESSION_CLIENT, 1000, nullptr,
+      [](void *p, uint32_t peer, wl_session_close_reason_t reason) {
+        assert(peer == 19);
+        static_cast<Events *>(p)->reason = reason;
+      }, &events};
+  layout.user = &events;
+  layout.route = [](wl_endpoint_t *ep, const wl_wire_frame_t *frame) -> wl_err_t {
+    assert(frame->kind == WL_WIRE_MSG);
+    ++static_cast<Events *>(reinterpret_cast<wl_node_t *>(ep)->user)->messages;
+    return WL_OK;
+  };
+  assert(wl_node_bind_transport(&node, &layout, adapter.transport()) == WL_OK);
+  auto message = [] {
+    assert(!active.bytes.empty());
+    assert(wl_wire_frame_seal(active.bytes.data(), active.bytes.size(), WL_WIRE_MSG, 1, 0) == WL_OK);
+    receive(WL_WIRE_NATIVE_HEADER);
+  };
+  message(); // Residual Bulk IN from the previous host, before any ACK.
+  assert(wl_node_step(&node, 0) == WL_OK && events.messages == 0);
+  assert(leased.size() == WL_WIRE_SESSION_FRAME_SIZE && leased[2] == WL_WIRE_SESSION_OPEN);
+  transmit();
+  assert(wl_wire_session_seal(active.bytes.data(), active.bytes.size(), WL_WIRE_SESSION_ACK,
+                              19, 1000, 0) == WL_OK);
+  receive(WL_WIRE_SESSION_FRAME_SIZE);
+  assert(wl_node_step(&node, 1) == WL_OK && wl_node_session_state(&node) == WL_SESSION_ACTIVE);
+  message();
+  assert(wl_node_step(&node, 1) == WL_OK && events.messages == 1);
+  if (lose_link) {
+    disconnected(make_error_code(UsbError::DeviceDisconnected));
+    assert(wl_node_step(&node, 2) == WL_ERR_IO && events.reason == WL_SESSION_CLOSE_LINK_LOST);
+  } else {
+    assert(wl_node_session_close(&node) == WL_OK);
+    assert(wl_node_step(&node, 2) == WL_OK && wl_node_session_state(&node) == WL_SESSION_CLOSING);
+    assert(leased.size() == WL_WIRE_SESSION_FRAME_SIZE && leased[2] == WL_WIRE_SESSION_CLOSE);
+    transmit();
+    assert(wl_node_step(&node, 2) == WL_OK && events.reason == WL_SESSION_CLOSE_LOCAL);
+  }
+  assert(wl_node_session_state(&node) == WL_SESSION_IDLE);
+  assert(wl_node_close(&node, 2) == WL_OK && wl_node_quiescent(&node));
+}
+
 int main() {
+  expected_run_event_thread = true;
+  usb_session(false);
+  usb_session(true);
+  expected_run_event_thread = false;
   using namespace wirelink::astrial;
   wl_node_t node{};
   wl_packet_port_t *port = &node.port;
@@ -156,6 +211,7 @@ int main() {
       if (generation == 2) receive(2048);
       else disconnected(make_error_code(UsbError::DeviceDisconnected));
       assert(adapter.ready() && adapter.fault() != PacketUsbFault::none);
+      assert(!node.transport->ops->take_link_loss(node.transport));
       unsigned before = resumes;
       for (unsigned i = 0; i < 20; ++i) {
         assert(adapter.service() == WL_ERR_IO && !adapter.ready());

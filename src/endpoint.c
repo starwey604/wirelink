@@ -4,10 +4,20 @@
 #include <limits.h>
 #include <string.h>
 
+/* Keep session bookkeeping out of the stateless XIP/IRAM hot path. */
+#if defined(__GNUC__) || defined(__clang__)
+#define WL_NOINLINE __attribute__((noinline))
+#define WL_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define WL_NOINLINE
+#define WL_UNLIKELY(x) (!!(x))
+#endif
+
 enum { FREE, BUILDING, READY, LEASED };
 enum { CALL_FREE, CALL_WAITING, CALL_TERMINAL };
 #define NONE UINT8_MAX
 #define REPLY_FIRST WL_ENDPOINT_CALLS
+#define SESSION_FLIGHT WL_ENDPOINT_TX_COUNT
 #define MESSAGE_TX (WL_ENDPOINT_TX_COUNT - 1U)
 #define CALL_PREFIX (WL_WIRE_NATIVE_HEADER + WL_WIRE_RPC_HEADER_DATA)
 
@@ -80,6 +90,141 @@ static void fail_call(wl_endpoint_call_t *call, wl_rpc_outcome_t outcome,
   }
 }
 
+static void fail_session_calls(wl_endpoint_t *ep, wl_rpc_outcome_t outcome, int32_t status) {
+  for (unsigned i = 0; i < WL_ENDPOINT_CALLS; ++i)
+    fail_call(&ep->calls[i], outcome, status);
+}
+
+static void end_session(wl_endpoint_t *ep, wl_session_close_reason_t reason) {
+  wl_endpoint_session_t *s = ep->session;
+  wl_rpc_outcome_t outcome = WL_RPC_CLOSED;
+  int32_t status = WL_ERR_NOT_CONNECTED;
+  if (reason == WL_SESSION_CLOSE_TIMEOUT) outcome = WL_RPC_TIMED_OUT;
+  if (reason == WL_SESSION_CLOSE_LINK_LOST) outcome = WL_RPC_LOCAL_ERROR;
+  if (reason == WL_SESSION_CLOSE_REJECTED) {
+    status = s->last_reject_status;
+    outcome = status == WL_ERR_NOT_CONNECTED ? WL_RPC_CLOSED : WL_RPC_LOCAL_ERROR;
+  }
+  fail_session_calls(ep, outcome, status);
+  /* No unsent frame may escape to the next peer; leave physical leases alone. */
+  while (ep->tx_count) {
+    ep->tx[ep->tx_queue[ep->tx_head]].state = FREE;
+    queue_pop(ep);
+  }
+  /* A request retained for reply credit also belongs to the departing peer. */
+  if (ep->rx_blocked && ep->rx_held) {
+    (void)wl_packet_rx_release(ep->port, &ep->rx);
+    ep->rx_held = ep->rx_blocked = 0;
+  }
+  s->close_peer = s->peer_session;
+  s->close_pending = reason;
+  s->peer_reset_pending = s->config.role == WL_SESSION_SERVER;
+  s->peer_session = 0;
+  s->state = WL_SESSION_IDLE;
+  s->timers_armed = 0;
+  s->pending.op = 0;
+}
+
+void wl_endpoint_link_lost(wl_endpoint_t *ep) {
+  if (ep && ep->session && !ep->closed) ep->session->link_lost_pending = 1;
+}
+
+wl_err_t wl_endpoint_session_close(wl_endpoint_t *ep) {
+  if (!ep) return WL_ERR_INVALID_ARG;
+  wl_endpoint_session_t *s = ep->session;
+  if (!s) return WL_ERR_NOT_SUPPORTED;
+  if (s->state == WL_SESSION_ACTIVE) {
+    fail_session_calls(ep, WL_RPC_CLOSED, WL_ERR_NOT_CONNECTED);
+    s->state = WL_SESSION_CLOSING;
+    s->pending = (wl_session_frame_t){WL_WIRE_SESSION_CLOSE, s->peer_session,
+                                      0, WL_SESSION_CLOSE_LOCAL};
+  } else if (s->state == WL_SESSION_CONNECTING) {
+    s->state = WL_SESSION_IDLE;
+    s->timers_armed = 0;
+    s->pending.op = 0;
+  }
+  return WL_OK;
+}
+
+static uint32_t keepalive_interval(uint32_t lease) {
+  return lease < 3U ? 1U : lease / 3U;
+}
+
+WL_NOINLINE static void session_tick(wl_endpoint_t *ep, uint32_t now) {
+  wl_endpoint_session_t *s = ep->session;
+  if (s->link_lost_pending) {
+    s->link_lost_pending = 0;
+    if (s->state == WL_SESSION_ACTIVE || s->state == WL_SESSION_CLOSING)
+      end_session(ep, WL_SESSION_CLOSE_LINK_LOST);
+  }
+  if (s->state == WL_SESSION_ACTIVE && s->timers_armed && expired(now, s->lease_deadline)) {
+    end_session(ep, WL_SESSION_CLOSE_TIMEOUT);
+    return;
+  }
+  if (s->config.role != WL_SESSION_CLIENT ||
+      (s->timers_armed && !expired(now, s->next_tx_due))) return;
+  uint32_t interval;
+  if (s->state == WL_SESSION_CONNECTING) {
+    interval = s->config.lease_ms / 4U;
+    if (interval < 10U) interval = s->config.lease_ms < 10U ? 1U : 10U;
+    if (interval > 100U) interval = 100U;
+    s->pending = (wl_session_frame_t){WL_WIRE_SESSION_OPEN, instance(ep), s->config.lease_ms, 0};
+  } else if (s->state == WL_SESSION_ACTIVE) {
+    interval = keepalive_interval(s->granted_lease_ms);
+    s->pending = (wl_session_frame_t){WL_WIRE_SESSION_PING, instance(ep), s->granted_lease_ms, 0};
+  } else return;
+  s->timers_armed = 1;
+  s->next_tx_due = now + interval;
+}
+
+static void activate(wl_endpoint_session_t *s, uint32_t peer, uint32_t lease, uint32_t now) {
+  s->state = WL_SESSION_ACTIVE;
+  s->open_pending = peer;
+  s->peer_session = peer;
+  s->granted_lease_ms = lease;
+  s->timers_armed = 1;
+  s->lease_deadline = now + lease;
+}
+
+static void reject_peer(wl_endpoint_session_t *s, uint32_t peer) {
+  if (s->pending.op && s->pending.op != WL_WIRE_SESSION_REJECT) return;
+  s->pending = (wl_session_frame_t){WL_WIRE_SESSION_REJECT, peer, 0,
+      s->state == WL_SESSION_ACTIVE ? WL_ERR_BUSY : WL_ERR_NOT_CONNECTED};
+}
+
+static void session_control(wl_endpoint_t *ep, const wl_session_frame_t *f, uint32_t now) {
+  wl_endpoint_session_t *s = ep->session;
+  if (s->config.role == WL_SESSION_SERVER) {
+    if (f->op == WL_WIRE_SESSION_OPEN || f->op == WL_WIRE_SESSION_PING) {
+      if (s->state == WL_SESSION_IDLE && f->op == WL_WIRE_SESSION_OPEN)
+        activate(s, f->session, f->lease_ms < s->config.lease_ms ?
+                 f->lease_ms : s->config.lease_ms, now);
+      if (s->state == WL_SESSION_ACTIVE && s->peer_session == f->session) {
+        s->lease_deadline = now + s->granted_lease_ms;
+        s->pending = (wl_session_frame_t){WL_WIRE_SESSION_ACK, f->session, s->granted_lease_ms, 0};
+      } else reject_peer(s, f->session);
+    } else if (f->op == WL_WIRE_SESSION_CLOSE && s->state == WL_SESSION_ACTIVE &&
+               s->peer_session == f->session) end_session(ep, WL_SESSION_CLOSE_PEER);
+    return;
+  }
+  if (f->session != instance(ep)) return;
+  if (s->state == WL_SESSION_CONNECTING) {
+    if (f->op == WL_WIRE_SESSION_ACK) {
+      activate(s, f->session, f->lease_ms, now);
+      s->last_reject_status = 0;
+      s->pending.op = 0;
+      s->next_tx_due = now + keepalive_interval(f->lease_ms);
+    } else if (f->op == WL_WIRE_SESSION_REJECT) s->last_reject_status = f->status;
+  } else if (s->state == WL_SESSION_ACTIVE) {
+    if (f->op == WL_WIRE_SESSION_ACK) s->lease_deadline = now + s->granted_lease_ms;
+    if (f->op == WL_WIRE_SESSION_CLOSE) end_session(ep, WL_SESSION_CLOSE_PEER);
+    if (f->op == WL_WIRE_SESSION_REJECT) {
+      s->last_reject_status = f->status;
+      end_session(ep, WL_SESSION_CLOSE_REJECTED);
+    }
+  }
+}
+
 static void fail_tx_call(wl_endpoint_t *endpoint, unsigned index, wl_err_t status) {
   if (index < WL_ENDPOINT_CALLS) {
     const wl_endpoint_tx_t *tx = &endpoint->tx[index];
@@ -117,8 +262,17 @@ wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *c
       !valid_storage(config->storage.message, config->storage.message_capacity,
                      WL_WIRE_NATIVE_HEADER))
     return WL_ERR_INVALID_ARG;
+  if (config->session && ((config->session_config.role != WL_SESSION_CLIENT &&
+                           config->session_config.role != WL_SESSION_SERVER) ||
+                          !config->session_config.lease_ms || config->session_config.lease_ms > INT32_MAX))
+    return WL_ERR_INVALID_ARG;
   const wl_endpoint_config_t value = *config;
   memset(endpoint, 0, sizeof(*endpoint));
+  endpoint->session = value.session;
+  if (value.session) {
+    *value.session = (wl_endpoint_session_t){.config = value.session_config,
+        .state = value.session_config.role == WL_SESSION_CLIENT ? WL_SESSION_CONNECTING : WL_SESSION_IDLE};
+  }
   endpoint->port = value.port;
   endpoint->storage = value.storage;
   endpoint->route = value.route;
@@ -133,6 +287,8 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_claim(wl_endpoint_t *endpoint,
                                          size_t *out_capacity) {
   if (endpoint == NULL || out_frame == NULL) return WL_ERR_INVALID_ARG;
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
+  if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
+    return WL_ERR_NOT_CONNECTED;
   if (endpoint->storage.message == NULL) return WL_ERR_NOT_SUPPORTED;
   if (endpoint->tx[MESSAGE_TX].state != FREE) return WL_ERR_WOULD_BLOCK;
   *out_frame = endpoint->storage.message;
@@ -145,6 +301,8 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_commit(wl_endpoint_t *endpoint,
   if (endpoint == NULL || frame_length < WL_WIRE_NATIVE_HEADER)
     return WL_ERR_INVALID_ARG;
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
+  if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
+    return WL_ERR_NOT_CONNECTED;
   if (endpoint->storage.message == NULL) return WL_ERR_NOT_SUPPORTED;
   if (endpoint->tx[MESSAGE_TX].state != FREE) return WL_ERR_WOULD_BLOCK;
   if (frame_length - WL_WIRE_NATIVE_HEADER > WL_WIRE_MAX_PAYLOAD)
@@ -170,6 +328,8 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_claim(wl_endpoint_t *endpoint,
   if (endpoint == NULL || out_slot == NULL || out_payload == NULL)
     return WL_ERR_INVALID_ARG;
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
+  if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
+    return WL_ERR_NOT_CONNECTED;
   if (endpoint->storage.requests == NULL) return WL_ERR_NOT_SUPPORTED;
   int call_slot = -1;
   wl_err_t error = find_call_slot(endpoint, &call_slot);
@@ -195,6 +355,8 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_commit(
       timeout > INT32_MAX)
     return WL_ERR_INVALID_ARG;
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
+  if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
+    return WL_ERR_NOT_CONNECTED;
   if (endpoint->storage.requests == NULL) return WL_ERR_NOT_SUPPORTED;
   wl_endpoint_tx_t *tx = &endpoint->tx[slot];
   if (tx->state != FREE) return WL_ERR_INVALID_STATE;
@@ -361,6 +523,19 @@ static wl_err_t report(wl_endpoint_t *endpoint, uint16_t id, wl_err_t error) {
   return error;
 }
 
+WL_NOINLINE static wl_err_t session_complete_tx(wl_endpoint_t *endpoint, unsigned flags) {
+  wl_endpoint_session_t *s = endpoint->session;
+  uint16_t op = s->ctrl_tx[2]; /* All session opcodes fit in one byte. */
+  if (flags & WL_PACKET_DRAINED) {
+    endpoint->flight = NONE;
+    endpoint->tx_blocked = 0;
+    if (s->state == WL_SESSION_CLOSING && op == WL_WIRE_SESSION_CLOSE &&
+        s->pending.op != WL_WIRE_SESSION_CLOSE)
+      end_session(endpoint, WL_SESSION_CLOSE_LOCAL);
+  }
+  return flags & WL_PACKET_TX_ERROR ? report(endpoint, op, WL_ERR_IO) : WL_OK;
+}
+
 WL_HOT_ATTR static wl_err_t complete_tx(wl_endpoint_t *endpoint) {
   wl_packet_token_t token;
   unsigned flags = wl_packet_tx_take(endpoint->port, &token);
@@ -368,6 +543,8 @@ WL_HOT_ATTR static wl_err_t complete_tx(wl_endpoint_t *endpoint) {
   if (token.instance != endpoint->flight_token.instance ||
       token.sequence != endpoint->flight_token.sequence)
     return WL_ERR_INVALID_STATE;
+  if (WL_UNLIKELY(endpoint->flight == SESSION_FLIGHT))
+    return session_complete_tx(endpoint, flags);
   wl_endpoint_tx_t *tx = &endpoint->tx[endpoint->flight];
   wl_err_t error = WL_OK;
   if ((flags & WL_PACKET_TX_ERROR) != 0U) {
@@ -401,9 +578,31 @@ WL_HOT_ATTR static int terminal(wl_endpoint_t *endpoint, uint32_t now,
   return 0;
 }
 
+WL_NOINLINE static int session_submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
+  wl_endpoint_session_t *s = endpoint->session;
+  wl_session_frame_t f = s->pending;
+  (void)wl_wire_session_seal(s->ctrl_tx, sizeof(s->ctrl_tx), f.op, f.session, f.lease_ms, f.status);
+  wl_err_t error = wl_packet_tx_submit(endpoint->port, s->ctrl_tx, sizeof(s->ctrl_tx),
+                                       &endpoint->flight_token);
+  if (error == WL_ERR_WOULD_BLOCK) endpoint->tx_blocked = 1;
+  else {
+    if (s->pending.op == f.op) s->pending.op = 0;
+    if (error == WL_OK) endpoint->flight = SESSION_FLIGHT;
+    else {
+      if (f.op == WL_WIRE_SESSION_CLOSE) end_session(endpoint, WL_SESSION_CLOSE_LOCAL);
+      *out_error = report(endpoint, f.op, error);
+    }
+  }
+  return 1;
+}
+
 WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   if (endpoint->closed || endpoint->tx_blocked || wl_packet_tx_active(endpoint->port))
     return 0;
+  wl_endpoint_session_t *s = endpoint->session;
+  if (WL_UNLIKELY(s != NULL && s->pending.op != 0))
+    return session_submit_tx(endpoint, out_error);
+  if (WL_UNLIKELY(s && s->state != WL_SESSION_ACTIVE)) return 0;
   while (endpoint->tx_count != 0U) {
     unsigned index = endpoint->tx_queue[endpoint->tx_head];
     wl_endpoint_tx_t *tx = &endpoint->tx[index];
@@ -440,7 +639,36 @@ WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   return 0;
 }
 
-WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, wl_err_t *out_error) {
+WL_NOINLINE static wl_err_t session_dispatch(wl_endpoint_t *ep, const wl_wire_frame_t *frame,
+                                             uint32_t now) {
+  wl_endpoint_session_t *s = ep->session;
+  if (!s) return WL_ERR_NOT_SUPPORTED; /* Session control on a stateless endpoint. */
+  if (frame->kind == WL_WIRE_SESSION) {
+    wl_session_frame_t control;
+    wl_err_t error = wl_wire_session_read(frame, &control);
+    if (error == WL_OK) session_control(ep, &control, now);
+    return error;
+  }
+  if (frame->kind == WL_WIRE_MSG && s->state != WL_SESSION_ACTIVE) return WL_OK;
+  if ((s->config.role == WL_SESSION_SERVER && frame->kind == WL_WIRE_RPC_REQ) ||
+      (s->config.role == WL_SESSION_CLIENT && (frame->kind == WL_WIRE_RPC_RESP ||
+                                               frame->kind == WL_WIRE_RPC_ERR))) {
+    wl_rpc_metadata_t rpc;
+    wl_err_t error = wl_wire_rpc_read(frame->kind, frame->payload, frame->length, &rpc);
+    if (error != WL_OK) return error;
+    if (s->state != WL_SESSION_ACTIVE || s->peer_session != rpc.session) {
+      if (s->config.role == WL_SESSION_SERVER) reject_peer(s, rpc.session);
+      return WL_OK;
+    }
+    s->lease_deadline = now + s->granted_lease_ms;
+  }
+  wl_err_t error = ep->route ? ep->route(ep, frame) : WL_ERR_NOT_SUPPORTED;
+  if (error == WL_OK && frame->kind == WL_WIRE_MSG && s->config.role == WL_SESSION_CLIENT)
+    s->lease_deadline = now + s->granted_lease_ms;
+  return error;
+}
+
+WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, uint32_t now, wl_err_t *out_error) {
   if (endpoint->rx_blocked && !endpoint->closed &&
       free_tx(endpoint, REPLY_FIRST, MESSAGE_TX) < 0)
     return 0;
@@ -452,8 +680,13 @@ WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   wl_err_t error = WL_OK;
   if (!endpoint->closed) {
     error = wl_wire_frame_read(endpoint->rx.data, endpoint->rx.length, &frame);
-    if (error == WL_OK)
-      error = endpoint->route != NULL ? endpoint->route(endpoint, &frame) : WL_ERR_NOT_SUPPORTED;
+    if (error == WL_OK) {
+      if (WL_UNLIKELY(endpoint->session != NULL || frame.kind == WL_WIRE_SESSION)) {
+        error = session_dispatch(endpoint, &frame, now);
+      } else {
+        error = endpoint->route != NULL ? endpoint->route(endpoint, &frame) : WL_ERR_NOT_SUPPORTED;
+      }
+    }
   }
   if (error == WL_ERR_WOULD_BLOCK) {
     endpoint->rx_blocked = 1U;
@@ -464,6 +697,24 @@ WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   (void)wl_packet_rx_release(endpoint->port, &endpoint->rx);
   if (error != WL_OK) *out_error = report(endpoint, frame.message_id, error);
   return 1;
+}
+
+WL_NOINLINE static int session_step_pending(wl_endpoint_t *endpoint) {
+  wl_endpoint_session_t *s = endpoint->session;
+  if (s->open_pending) {
+    uint32_t peer = s->open_pending;
+    s->open_pending = 0;
+    if (s->config.on_open) s->config.on_open(s->config.session_user, peer);
+    return 1;
+  }
+  if (s->close_pending) {
+    wl_session_close_reason_t reason = s->close_pending;
+    s->close_pending = 0;
+    if (s->config.on_close) s->config.on_close(s->config.session_user, s->close_peer, reason);
+    /* Return to the node for physical peer reset before accepting another OPEN. */
+    return s->peer_reset_pending ? -1 : 1;
+  }
+  return 0;
 }
 
 WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
@@ -485,9 +736,19 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
     }
   }
   if (wl_packet_take_activity(endpoint->port)) endpoint->tx_blocked = 0U;
+  wl_endpoint_session_t *s = endpoint->session;
+  if (WL_UNLIKELY(s != NULL)) session_tick(endpoint, now);
   unsigned count = 0U;
   wl_err_t result = WL_OK;
   while (count < budget) {
+    if (WL_UNLIKELY(s != NULL && (s->open_pending || s->close_pending))) {
+      int pending = session_step_pending(endpoint);
+      if (pending != 0) {
+        ++count;
+        if (pending < 0) break;
+        continue;
+      }
+    }
     unsigned before = count;
     wl_err_t error = WL_OK;
     if (endpoint->flight != NONE && wl_packet_tx_ready(endpoint->port)) {
@@ -501,12 +762,16 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
     }
     /* Single-site alternating TX/RX phase loop preserves budget=1 turn
      * fairness without duplicating the receive() call inside step(). */
+    if (WL_UNLIKELY(s && s->close_pending)) {
+      if (result == WL_OK) result = error;
+      continue;
+    }
     uint8_t do_rx = endpoint->rx_turn;
     for (unsigned phase = 0U; phase < 2U && count < budget; ++phase) {
       int progressed = do_rx
           ? ((endpoint->rx_held || wl_packet_rx_ready(endpoint->port)) &&
-             receive(endpoint, &error))
-          : (endpoint->tx_count != 0U && submit_tx(endpoint, &error));
+             receive(endpoint, now, &error))
+          : ((endpoint->tx_count || WL_UNLIKELY(s && s->pending.op)) && submit_tx(endpoint, &error));
       if (progressed) {
         ++count;
         endpoint->rx_turn = (uint8_t)!do_rx;
@@ -517,6 +782,7 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
           ++count;
         }
       }
+      if (WL_UNLIKELY(s && (s->open_pending || s->close_pending))) break;
       do_rx = !do_rx;
     }
     if (result == WL_OK) result = error;
@@ -526,10 +792,40 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
   return result;
 }
 
+static int deadline_ready(uint32_t now, uint32_t due, int *has_deadline, uint32_t *deadline) {
+  if (expired(now, due)) return 1;
+  if (!*has_deadline || due - now < *deadline - now) {
+    *has_deadline = 1;
+    *deadline = due;
+  }
+  return 0;
+}
+
+WL_NOINLINE static int session_ready(const wl_endpoint_t *endpoint, uint32_t now,
+                                     int *has_deadline, uint32_t *deadline) {
+  const wl_endpoint_session_t *s = endpoint->session;
+  int ready = 0;
+  if (s->open_pending || s->close_pending || s->link_lost_pending ||
+      (s->pending.op && !wl_packet_tx_active(endpoint->port) &&
+       (!endpoint->tx_blocked || wl_packet_activity_pending(endpoint->port)))) ready = 1;
+  if (s->state == WL_SESSION_CONNECTING || s->state == WL_SESSION_ACTIVE) {
+    if (!s->timers_armed) ready = 1;
+    else {
+      if (s->state == WL_SESSION_ACTIVE)
+        ready |= deadline_ready(now, s->lease_deadline, has_deadline, deadline);
+      if (s->config.role == WL_SESSION_CLIENT)
+        ready |= deadline_ready(now, s->next_tx_due, has_deadline, deadline);
+    }
+  }
+  return ready;
+}
+
 WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
                                 int *has_deadline, uint32_t *deadline) {
   *has_deadline = 0;
   int ready = endpoint->flight != NONE && wl_packet_tx_ready(endpoint->port);
+  if (WL_UNLIKELY(endpoint->session != NULL))
+    ready |= session_ready(endpoint, now, has_deadline, deadline);
   if (endpoint->active_calls != 0U) {
     for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i) {
       const wl_endpoint_call_t *call = &endpoint->calls[i];
@@ -538,13 +834,8 @@ WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
         ready = 1;
         continue;
       }
-      if (call->state == CALL_TERMINAL || expired(now, call->deadline))
-        ready = 1;
-      else if (!*has_deadline ||
-               (uint32_t)(call->deadline - now) < (uint32_t)(*deadline - now)) {
-        *has_deadline = 1;
-        *deadline = call->deadline;
-      }
+      if (call->state == CALL_TERMINAL) ready = 1;
+      else ready |= deadline_ready(now, call->deadline, has_deadline, deadline);
     }
   } else if (ready != 0) {
     return 1;
@@ -564,6 +855,14 @@ WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
 wl_err_t wl_endpoint_close(wl_endpoint_t *endpoint) {
   if (endpoint == NULL) return WL_ERR_INVALID_ARG;
   if (endpoint->in_step) return WL_ERR_REENTRANT;
+  wl_endpoint_session_t *s = endpoint->session;
+  if (s) {
+    if (s->state == WL_SESSION_ACTIVE || s->state == WL_SESSION_CLOSING)
+      end_session(endpoint, WL_SESSION_CLOSE_LOCAL);
+    s->state = WL_SESSION_IDLE;
+    s->timers_armed = 0;
+    s->pending.op = 0;
+  }
   endpoint->closed = 1U;
   endpoint->tx_count = 0U;
   wl_packet_stop(endpoint->port);
@@ -575,6 +874,8 @@ wl_err_t wl_endpoint_close(wl_endpoint_t *endpoint) {
 }
 
 int wl_endpoint_quiescent(const wl_endpoint_t *endpoint) {
+  if (endpoint->session && (endpoint->session->close_pending || endpoint->session->open_pending ||
+                            endpoint->flight == SESSION_FLIGHT)) return 0;
   if (!endpoint->closed || endpoint->in_step || !wl_packet_quiescent(endpoint->port))
     return 0;
   for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)

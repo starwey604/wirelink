@@ -12,7 +12,9 @@ struct Peer {
   uint8_t rx[2][256]{}, tx_wire[256]{};
   wl_udp_t *udp{};
   wl_transport_t *transport{};
-  explicit Peer(const wl_udp_config_t &config, bool cobs = false) {
+  wl_endpoint_session_t session{};
+  wl_session_close_reason_t reason{};
+  explicit Peer(const wl_udp_config_t &config, bool cobs = false, uint8_t role = WL_SESSION_NONE) {
     assert(wl_udp_open(&udp, &config, nullptr) == WL_OK && wl_udp_local_port(udp));
     transport = wl_udp_transport(udp);
     wl_node_layout_t layout{};
@@ -23,6 +25,11 @@ struct Peer {
     layout.tx_frame_max = 250;
     layout.tx_wire_max = 250;
     layout.has_tx = 1;
+    if (role != WL_SESSION_NONE) {
+      layout.session = &session;
+      layout.session_config = {role, 100, nullptr,
+          [](void *p, uint32_t, wl_session_close_reason_t r) { static_cast<Peer *>(p)->reason = r; }, this};
+    }
     static const wl_node_stream_ops_t cobs_ops{
       wl_packet_stream_cobs_crc16_init, wl_packet_stream_cobs_crc16_submit,
       wl_packet_stream_cobs_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
@@ -151,6 +158,55 @@ static void peer_selection(wl_udp_config_t config) {
   receive_tag(a, 7);
 }
 
+static void session_peers(wl_udp_config_t config, bool graceful, bool pin) {
+  config.learn_peer = true;
+  const bool cobs = config.decode != nullptr;
+  Peer server(config, cobs, WL_SESSION_SERVER);
+  config.learn_peer = false;
+  config.peer_address = config.bind_address;
+  config.peer_port = wl_udp_local_port(server.udp);
+  Peer a(config, cobs, WL_SESSION_CLIENT), b(config, cobs, WL_SESSION_CLIENT);
+  assert(wl_udp_local_port(a.udp) != wl_udp_local_port(b.udp));
+  auto handshake = [&](Peer &client, uint32_t now) {
+    assert(wl_node_step(&client.node, now) == WL_OK);
+    service_until(server, [&] { return wl_packet_rx_ready(&server.node.port); });
+    assert(wl_node_step(&server.node, now) == WL_OK);
+    service_until(client, [&] { return wl_packet_rx_ready(&client.node.port); });
+    assert(wl_node_step(&client.node, now) == WL_OK);
+    assert(wl_node_session_state(&client.node) == WL_SESSION_ACTIVE);
+    send_tag(server, 7);
+    receive_tag(client, 7);
+  };
+  handshake(a, 1);
+  if (!pin) {
+    assert(wl_node_step(&b.node, 1) == WL_OK);
+    service_until(server, [&] { return server.stats().rejected != 0; });
+    service_until(b, [&] { return wl_packet_rx_ready(&b.node.port); });
+    assert(wl_node_step(&b.node, 1) == WL_OK && wl_node_session_reject_status(&b.node) == WL_ERR_BUSY);
+  }
+  if (pin) server.connect(a); // Promote even the same learned address to explicit.
+  if (graceful) {
+    assert(wl_node_session_close(&a.node) == WL_OK && wl_node_step(&a.node, 1) == WL_OK);
+    service_until(server, [&] { return wl_packet_rx_ready(&server.node.port); });
+    if (!pin) {
+      // Reordered OPEN from the departing socket is already in the RX ring.
+      uint8_t open[WL_WIRE_SESSION_FRAME_SIZE];
+      assert(wl_wire_session_seal(open, sizeof(open), WL_WIRE_SESSION_OPEN, a.node.port.config.instance,
+                                  100, 0) == WL_OK);
+      wl_packet_token_t token{};
+      assert(wl_packet_tx_submit(&a.node.port, open, sizeof(open), &token) == WL_OK);
+      assert(wl_packet_tx_take(&a.node.port, &token) & WL_PACKET_DRAINED);
+      service_until(server, [&] { return server.stats().received == 3; });
+    }
+  }
+  assert(wl_node_step(&server.node, graceful ? 1 : 101) == WL_OK);
+  assert(server.reason == (graceful ? WL_SESSION_CLOSE_PEER : WL_SESSION_CLOSE_TIMEOUT));
+  if (pin) {
+    send_tag(server, 8);
+    receive_tag(a, 8);
+  } else handshake(b, 102);
+}
+
 int main() {
   using namespace std::chrono_literals;
   wl_udp_config_t config{};
@@ -165,6 +221,9 @@ int main() {
   config.peer_port = 0;
   late_start_and_restart(config);
   peer_selection(config);
+  session_peers(config, false, false);
+  session_peers(config, true, false);
+  session_peers(config, true, true);
   Peer aa(config), bb(config), cc(config);
   config.bind_port = wl_udp_local_port(aa.udp);
   assert(wl_udp_open(&bad, &config, &os_error) == WL_ERR_IO && !bad && os_error);
@@ -222,6 +281,7 @@ int main() {
   service_until(bb, [&] { return bb.stats().rejected == 1; });
 
   config.decode = wl_packet_cobs_crc16_decode;
+  session_peers(config, true, false);
   Peer ab(config, true), ba(config, true);
   ab.connect(ba); ba.connect(ab);
   a = &ab.node.port; b = &ba.node.port;

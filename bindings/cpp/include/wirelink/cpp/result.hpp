@@ -20,9 +20,10 @@ struct Error {
     if (result.outcome == WL_RPC_REJECTED) error.kind = ErrorKind::rejected;
     else if (result.outcome == WL_RPC_TIMED_OUT || result.status == WL_ERR_TIMEOUT)
       error.kind = ErrorKind::timed_out;
-    else if (result.outcome == WL_RPC_CANCELLED || result.status == WL_ERR_CANCELLED)
+    else if (result.outcome == WL_RPC_CANCELLED)
       error.kind = ErrorKind::cancelled;
-    else if (result.outcome == WL_RPC_CLOSED || result.status == WL_ERR_NOT_INITIALIZED)
+    else if (result.outcome == WL_RPC_CLOSED || result.status == WL_ERR_NOT_INITIALIZED ||
+             (result.outcome == WL_RPC_LOCAL_ERROR && result.status == WL_ERR_NOT_CONNECTED))
       error.kind = ErrorKind::closed;
     else if (result.outcome == WL_RPC_LOCAL_ERROR) {
       if (result.status == WL_ERR_INVALID_ARG) error.kind = ErrorKind::invalid_argument;

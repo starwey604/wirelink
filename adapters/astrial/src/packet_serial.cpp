@@ -107,7 +107,8 @@ PacketSerialAdapter::PacketSerialAdapter(PacketSerialConfig config, wl_span_t fi
         if (ms == UINT32_MAX) { event.wait(); return WL_OK; }
         return event.wait_for(std::chrono::milliseconds(ms)) ? WL_OK : WL_ERR_NO_DATA;
       },
-      [](wl_transport_t *t) -> wl_err_t { static_cast<PacketSerialAdapter *>(t)->stop(); return WL_OK; }
+      [](wl_transport_t *t) -> wl_err_t { static_cast<PacketSerialAdapter *>(t)->stop(); return WL_OK; },
+      nullptr, nullptr
   };
   ops = &operations;
 }

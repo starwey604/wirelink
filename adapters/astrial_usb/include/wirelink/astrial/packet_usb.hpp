@@ -10,7 +10,7 @@
 namespace wirelink::astrial {
 enum class PacketUsbFault { none, transfer, boundary_lost, invalid_completion, disconnected };
 struct PacketUsbConfig {
-  UsbBulkConfig usb;
+  UsbBulkConfig usb; // Session clients use its event thread by default for interruptible owner waits.
   wl_transport_rx_override_t rx{}; // Optional slots, each a multiple of the USB IN packet size.
   void (*wake)(void *){}; // Nonblocking; may run on I/O thread.
   void *wake_user{};

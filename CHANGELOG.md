@@ -1,5 +1,12 @@
 # Release notes
 
+- Session-enabled C++ clients wait for a negotiated lease in `Session::connect`
+  and attempt a graceful disconnect on close. Set `connect_timeout_ms` to bound
+  the handshake, or pass `TransportOptions` to attach a non-UDP transport.
+  Stateless nodes still open immediately. A learned UDP session peer is
+  released on teardown; explicit peers stay pinned. USB disconnects and bus
+  resets notify the owner without waiting for lease expiry.
+
 - Add `wirelink_target_schema()` in `cmake/WirelinkWlc.cmake` to generate
   schemas, configure framing defaults (`cobs_crc16`, 512-byte align), and link
   host transports cleanly for both standalone CMake and Zephyr builds.
@@ -42,7 +49,7 @@
   zero-length packet. Zephyr USB Bulk queues the next OUT read before waking
   the owner; owner service still arms the first read and resumes paused reads.
 
-- UDP connects its socket when a peer is configured, selected or learned.
+- UDP connects its socket for explicit peers and stateless peer learning.
   Peers may start late or restart on the same port. The transport discards queued
   datagrams from the old peer after a switch; new foreign datagrams filtered by
   the OS no longer increment `wl_udp_stats_t.rejected`.

@@ -638,6 +638,128 @@ static void test_optional_storage(void) {
   }
 }
 
+static void control(fixture_t *f, uint16_t op, uint32_t peer, uint32_t lease, int32_t status) {
+  uint8_t frame[WL_WIRE_SESSION_FRAME_SIZE];
+  CHECK(wl_wire_session_seal(frame, sizeof(frame), op, peer, lease, status) == WL_OK);
+  CHECK(wl_packet_rx_push(&f->port, frame, sizeof(frame)) == WL_OK);
+}
+
+static void test_session_flight(void) {
+  fixture_t f = {0};
+  wl_endpoint_session_t session;
+  init(&f, 7);
+  control(&f, WL_WIRE_SESSION_OPEN, 7, 30, 0);
+  CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_ERR_NOT_SUPPORTED);
+  CHECK(f.errors == 1);
+  wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
+      .session = &session, .session_config = {.role = WL_SESSION_CLIENT}};
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_ERR_INVALID_ARG);
+  config.session_config.lease_ms = UINT32_MAX;
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_ERR_INVALID_ARG);
+  config.session_config.lease_ms = 30;
+  config.session_config.role = WL_SESSION_NONE;
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_ERR_INVALID_ARG);
+  config.session_config.role = WL_SESSION_CLIENT;
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+  CHECK(start(&f, 0, 1, 0, 100) == WL_ERR_NOT_CONNECTED);
+  CHECK(send_msg(&f.endpoint, 102, 1) == WL_ERR_NOT_CONNECTED);
+  inject(&f, 102, 0, 0, 0, 1);
+  CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_OK && f.messages == 0);
+  control(&f, WL_WIRE_SESSION_ACK, 7, 30, 0);
+  CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_OK);
+
+  for (unsigned i = 0; i < WL_ENDPOINT_CALLS; ++i)
+    CHECK(start(&f, i, 1, 0, 100) == WL_OK);
+  f.sink_result = WL_PACKET_BUSY;
+  CHECK(wl_endpoint_step(&f.endpoint, 1, 16) == WL_OK);
+  f.sink_result = WL_PACKET_STARTED;
+  wl_packet_activity(&f.port);
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK);
+  CHECK(f.submitted == 2 && f.leased_length == WL_WIRE_SESSION_FRAME_SIZE);
+  CHECK(f.leased[1] == WL_WIRE_SESSION && f.leased[2] == WL_WIRE_SESSION_PING);
+  const uint8_t *leased = f.leased;
+  wl_packet_token_t token = f.token;
+  CHECK(wl_endpoint_session_close(&f.endpoint) == WL_OK);
+  CHECK(wl_packet_tx_publish(&f.port, token, WL_PACKET_CONSUMED) == WL_OK);
+  CHECK(wl_endpoint_step(&f.endpoint, 11, 16) == WL_OK);
+  CHECK(session.state == WL_SESSION_CLOSING && f.submitted == 2);
+  for (unsigned i = 0; i < WL_ENDPOINT_CALLS; ++i)
+    CHECK(f.completions[i].count == 1 && f.completions[i].result.outcome == WL_RPC_CLOSED &&
+          f.completions[i].result.status == WL_ERR_NOT_CONNECTED);
+  CHECK(wl_endpoint_close(&f.endpoint) == WL_OK);
+  CHECK(wl_endpoint_step(&f.endpoint, 11, 16) == WL_OK);
+  CHECK(!wl_endpoint_quiescent(&f.endpoint));
+  CHECK(memcmp(leased, f.frames[1], WL_WIRE_SESSION_FRAME_SIZE) == 0);
+  CHECK(wl_packet_tx_publish(&f.port, token, WL_PACKET_DRAINED) == WL_OK);
+  CHECK(wl_endpoint_step(&f.endpoint, 11, 16) == WL_OK);
+  CHECK(wl_endpoint_quiescent(&f.endpoint) && f.submitted == 2);
+}
+
+static void test_server_control_priority(void) {
+  fixture_t f = {0};
+  wl_endpoint_session_t s;
+  init(&f, 11);
+  wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
+      .session = &s, .session_config = {.role = WL_SESSION_SERVER, .lease_ms = 20}};
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+  CHECK(start(&f, 0, 1, 0, 100) == WL_ERR_NOT_CONNECTED);
+  CHECK(send_msg(&f.endpoint, 102, 1) == WL_ERR_NOT_CONNECTED);
+  control(&f, WL_WIRE_SESSION_OPEN, 5, 30, 0);
+  CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_OK && f.submitted == 1);
+  CHECK(send_msg(&f.endpoint, 102, 42) == WL_OK);
+  f.sink_result = WL_PACKET_BUSY;
+  CHECK(wl_endpoint_step(&f.endpoint, 1, 16) == WL_OK);
+  /* An idempotent retry retains the original grant. A competing OPEN cannot
+   * evict that ACK even though both RX packets precede writable credit. */
+  control(&f, WL_WIRE_SESSION_OPEN, 5, 1, 0);
+  control(&f, WL_WIRE_SESSION_OPEN, 6, 1, 0);
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK);
+  CHECK(s.lease_deadline == 30 && s.peer_session == 5 && !s.open_pending);
+  f.sink_result = WL_PACKET_STARTED;
+  wl_packet_activity(&f.port);
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK && f.submitted == 2);
+  CHECK(f.leased[1] == WL_WIRE_SESSION && f.leased[2] == WL_WIRE_SESSION_ACK);
+  CHECK(wl_wire_get_u32(f.leased + 4) == 5 && wl_wire_get_u32(f.leased + 8) == 20);
+  CHECK(wl_endpoint_session_close(&f.endpoint) == WL_OK && s.state == WL_SESSION_CLOSING);
+  CHECK(wl_packet_tx_publish(&f.port, f.token, WL_PACKET_DRAINED) == WL_OK);
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK && f.submitted == 3);
+  CHECK(f.leased[2] == WL_WIRE_SESSION_CLOSE && s.state == WL_SESSION_CLOSING);
+  CHECK(wl_packet_tx_publish(&f.port, f.token, WL_PACKET_DRAINED) == WL_OK);
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK && s.state == WL_SESSION_IDLE);
+  control(&f, WL_WIRE_SESSION_OPEN, 6, 10, 0);
+  f.sink_result = WL_PACKET_SENT;
+  CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK);
+  CHECK(s.peer_session == 6 && f.submitted == 4 && f.leased[2] == WL_WIRE_SESSION_ACK);
+  CHECK(send_msg(&f.endpoint, 102, 43) == WL_OK);
+}
+
+static void test_session_terminals(void) {
+  static const wl_rpc_result_t results[] = {
+    {WL_RPC_TIMED_OUT, WL_ERR_NOT_CONNECTED}, {WL_RPC_LOCAL_ERROR, WL_ERR_NOT_CONNECTED},
+    {WL_RPC_CLOSED, WL_ERR_NOT_CONNECTED}, {WL_RPC_LOCAL_ERROR, -71},
+    {WL_RPC_CLOSED, WL_ERR_NOT_CONNECTED}
+  };
+  for (unsigned i = 0; i < sizeof(results) / sizeof(results[0]); ++i) {
+    fixture_t f = {0};
+    wl_endpoint_session_t s;
+    init(&f, 77);
+    wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
+        .session = &s, .session_config = {.role = WL_SESSION_CLIENT, .lease_ms = 9}};
+    CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+    control(&f, WL_WIRE_SESSION_ACK, 77, 9, 0);
+    CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_OK);
+    CHECK(start(&f, 0, 1, 0, 100) == WL_OK);
+    CHECK(wl_endpoint_step(&f.endpoint, 1, 16) == WL_OK);
+    if (i == 1) wl_endpoint_link_lost(&f.endpoint);
+    if (i == 2) control(&f, WL_WIRE_SESSION_CLOSE, 77, 0, 0);
+    if (i >= 3) control(&f, WL_WIRE_SESSION_REJECT, 77, 0, results[i].status);
+    CHECK(wl_endpoint_step(&f.endpoint, i == 0 ? 9 : 2, 16) == WL_OK);
+    CHECK(s.state == WL_SESSION_IDLE && f.completions[0].count == 1);
+    CHECK(f.completions[0].result.outcome == results[i].outcome);
+    CHECK(f.completions[0].result.status == results[i].status);
+  }
+}
+
 static void test_deferred_time(void) {
   fixture_t f = {0};
   init(&f, 912U);
@@ -686,6 +808,9 @@ static void test_deferred_time(void) {
 }
 
 #ifdef WL_PACKET_ZTEST
+ZTEST(static_endpoint, session_flight) { test_session_flight(); }
+ZTEST(static_endpoint, server_control_priority) { test_server_control_priority(); }
+ZTEST(static_endpoint, session_terminals) { test_session_terminals(); }
 ZTEST(static_endpoint, optional_storage) { test_optional_storage(); }
 ZTEST(static_endpoint, deferred_time) { test_deferred_time(); }
 ZTEST(static_endpoint, empty_entry_generation_snapshot) { test_empty_entry_generation_snapshot(); }
@@ -700,6 +825,9 @@ ZTEST(static_endpoint, small_budget_io_fairness) { test_small_budget_io_fairness
 ZTEST_SUITE(static_endpoint, NULL, NULL, NULL, NULL, NULL);
 #else
 int main(void) {
+  test_session_flight();
+  test_session_terminals();
+  test_server_control_priority();
   test_optional_storage();
   test_deferred_time();
   test_empty_entry_generation_snapshot();

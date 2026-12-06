@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/node.h"
 
+#if defined(__GNUC__) || defined(__clang__)
+#define WL_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define WL_UNLIKELY(x) (!!(x))
+#endif
+
 static wl_packet_submit_t submit(void *user, const uint8_t *data, size_t length,
                                  wl_packet_token_t token) {
   wl_node_t *node = user;
@@ -28,7 +34,7 @@ static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
     return WL_ERR_INVALID_ARG;
   const wl_transport_ops_t *ops = transport ? transport->ops : NULL;
   if ((transport && (!ops || !ops->attach)) ||
-      (layout->has_tx && !sync_tx && !(ops && ops->submit)))
+      ((layout->has_tx || layout->session) && !sync_tx && !(ops && ops->submit)))
     return WL_ERR_INVALID_ARG;
   const wl_node_stream_ops_t *stream = layout->stream_ops;
   if (stream && (!stream->init || !stream->submit || !stream->feed || !stream->abort_rx ||
@@ -83,14 +89,16 @@ static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
   if (error == WL_OK) {
     wl_endpoint_config_t config = {
       .port = &node->port, .storage = layout->storage, .route = layout->route,
-      .on_error = report_error, .user = node
+      .on_error = report_error, .user = node,
+      .session = layout->session, .session_config = layout->session_config
     };
     error = wl_endpoint_init(&node->core, &config);
   }
   if (error == WL_OK && ops) {
     const wl_transport_attach_t info = {
       &node->port, node->stream, layout->rx_wire_max, layout->tx_wire_max,
-      stream ? stream->framing : WL_NODE_NATIVE
+      stream ? stream->framing : WL_NODE_NATIVE,
+      layout->session ? layout->session_config.role : WL_SESSION_NONE
     };
     error = ops->attach(transport, &info);
     if (error != WL_OK) {
@@ -123,14 +131,21 @@ wl_err_t wl_node_step(wl_node_t *node, uint32_t now_ms) {
   if (!node || !node->core.port) return WL_ERR_INVALID_ARG;
   if (node->core.in_step) return WL_ERR_REENTRANT;
   wl_err_t error = WL_OK;
-  if (!node->transport_stopped && node->transport->ops->service)
-    error = node->transport->ops->service(node->transport, now_ms);
+  const wl_transport_ops_t *ops = !node->transport_stopped && node->transport
+                                      ? node->transport->ops : NULL;
+  if (ops && ops->service) error = ops->service(node->transport, now_ms);
   const int rx_was_full = !wl_packet_rx_available(&node->port);
+  if (node->core.session != NULL && ops && ops->take_link_loss &&
+      WL_UNLIKELY(ops->take_link_loss(node->transport)))
+    wl_endpoint_link_lost(&node->core);
   wl_err_t stepped = wl_endpoint_step(&node->core, now_ms, WL_ENDPOINT_BUDGET);
+  if (WL_UNLIKELY(node->core.session != NULL && node->core.session->peer_reset_pending)) {
+    node->core.session->peer_reset_pending = 0;
+    if (ops && ops->reset_peer) ops->reset_peer(node->transport);
+  }
   if (error == WL_OK && stepped == WL_OK && rx_was_full && wl_packet_rx_available(&node->port) &&
-      !node->transport_stopped && node->transport->ops->service && node->transport->ops->readiness &&
-      node->transport->ops->readiness(node->transport, now_ms).runnable)
-    error = node->transport->ops->service(node->transport, now_ms);
+      ops && ops->service && ops->readiness && ops->readiness(node->transport, now_ms).runnable)
+    error = ops->service(node->transport, now_ms);
   return error == WL_OK || error == WL_ERR_WOULD_BLOCK ? stepped : error;
 }
 
@@ -194,13 +209,41 @@ wl_err_t wl_node_close(wl_node_t *node, uint32_t now_ms) {
     wl_err_t error = node->stream_ops->abort_rx(node->stream);
     if (error != WL_OK) return error;
   }
-  wl_err_t error = wl_endpoint_step(&node->core, now_ms, WL_ENDPOINT_BUDGET);
+  wl_err_t error = wl_node_step(node, now_ms);
   if (error != WL_OK) return error;
   return wl_node_quiescent(node) ? WL_OK : WL_ERR_BUSY;
 }
 
 int wl_node_quiescent(const wl_node_t *node) {
   return node && node->core.port && node->transport_stopped && wl_endpoint_quiescent(&node->core);
+}
+
+static const wl_endpoint_session_t *node_session(const wl_node_t *node) {
+  return node && node->core.port ? node->core.session : NULL;
+}
+
+uint8_t wl_node_session_role(const wl_node_t *node) {
+  const wl_endpoint_session_t *s = node_session(node);
+  return s ? s->config.role : WL_SESSION_NONE;
+}
+
+uint8_t wl_node_session_state(const wl_node_t *node) {
+  const wl_endpoint_session_t *s = node_session(node);
+  return s ? s->state : WL_SESSION_IDLE;
+}
+
+uint32_t wl_node_peer_session(const wl_node_t *node) {
+  const wl_endpoint_session_t *s = node_session(node);
+  return s ? s->peer_session : 0U;
+}
+
+int32_t wl_node_session_reject_status(const wl_node_t *node) {
+  const wl_endpoint_session_t *s = node_session(node);
+  return s ? s->last_reject_status : 0;
+}
+
+wl_err_t wl_node_session_close(wl_node_t *node) {
+  return node && node->core.port ? wl_endpoint_session_close(&node->core) : WL_ERR_INVALID_ARG;
 }
 
 void wl_node_tx_ready(wl_node_t *node) {
