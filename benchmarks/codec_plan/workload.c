@@ -45,7 +45,7 @@ int codec_plan_init(codec_plan_fixture_t *f, unsigned kind, unsigned pattern, un
       uint64_t bits;
       if (width == 4) { float value = (float)i - 0.5F; uint32_t v; memcpy(&v, &value, 4); bits = v; }
       else { double value = (double)i - 0.5; memcpy(&bits, &value, 8); }
-      /* Wire v2 packed IEEE values are little-endian. */
+      /* Packed IEEE values are little-endian on the wire. */
       for (unsigned b = 0; b < width; ++b) f->expected[f->expected_length++] = (uint8_t)(bits >> (b * 8));
     }
     memcpy(f->input, f->expected, f->expected_length); f->input_length = f->expected_length;

@@ -6,7 +6,7 @@ config WIRELINK
 	help
 	  Portable C11 packet ownership and bounded four-call/four-reply execution.
 	  Best-effort ordinary DATA only: no ARQ, ACK state, replay or deferred reply.
-	  Select one wire connector in each version2 binding profile.
+	  Select one wire connector for each transport binding.
 if WIRELINK
 config WIRELINK_PLATFORM
 	bool "Native clock and fresh-instance environment"

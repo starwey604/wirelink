@@ -1,6 +1,6 @@
 ---
-title: Wire v2 二进制线协议规范
-description: 详述 Wire v2 帧头、小端 RPC 子头、TLV / Positional-v1 与外层流分帧格式。
+title: 二进制线协议规范
+description: 详述规范帧头、小端 RPC 子头、TLV / Positional-v1 与外层流分帧格式。
 sidebar:
   order: 2
 ---
@@ -29,7 +29,7 @@ Wirelink 的线缆层将「内核规范帧（Canonical Frame）」与「外层�
 
 ## 小端定长 RPC 子头
 
-Wire v2 将 RPC 元数据全部收敛为 **32 位小端整数**（通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写，输入缓冲不要求自然对齐）：
+RPC 元数据全部采用固定 **32 位小端整数**（通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写，输入缓冲不要求自然对齐）：
 
 - **请求与成功响应（`kind = 1` 或 `2`）**: 先接 8 字节子头 `[session (uint32 LE) | operation (uint32 LE)]`，随后紧跟编码后的请求或响应消息体。其中 `session` 与 `operation` 均严禁为 `0`。
 - **业务拒绝响应（`kind = 3`）**: 固定 12 字节 Payload `[session (uint32 LE) | operation (uint32 LE) | status (int32 LE)]`，无消息体。其中 `status` 为服务端返回的非零业务状态码；若 `status == 0` 视为畸形包。

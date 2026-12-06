@@ -52,7 +52,7 @@ static inline void wl_wire_put_u32(uint8_t *p, uint32_t v) {
   p[3] = (uint8_t)(v >> 24U);
 }
 
-/* Wire v2 4-byte little-endian frame header: [0x57, kind, le_route_id]. */
+/* Canonical 4-byte little-endian frame header: [0x57, kind, le_route_id]. */
 static inline wl_err_t wl_wire_frame_seal(uint8_t *frame, size_t capacity,
                                           uint8_t kind, uint16_t route_id,
                                           size_t payload_length) {
@@ -100,7 +100,7 @@ static inline size_t wl_wire_rpc_header_size(int32_t status) {
   return status == 0 ? WL_WIRE_RPC_HEADER_DATA : WL_WIRE_RPC_HEADER_ERR;
 }
 
-/* Wire v2 fixed little-endian RPC subheader: 8B req/resp or 12B err. */
+/* Fixed little-endian RPC subheader: 8B req/resp or 12B err. */
 static inline wl_err_t wl_wire_rpc_write(uint8_t *data, size_t capacity,
                                          uint32_t session, uint32_t operation,
                                          int32_t status, size_t *length) {

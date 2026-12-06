@@ -1,4 +1,4 @@
-# Wire v2 与二进制编码规范
+# 二进制线协议规范
 
 [返回文档总览](README.md) · [传输层移植指南](porting-adapters.md) · 头文件对照：[`wire.h`](../include/wirelink/wire.h) · [`codec.h`](../include/wirelink/codec.h)
 
@@ -6,7 +6,7 @@ Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包�
 
 ---
 
-## 一、全局小端 Wire v2 帧结构
+## 一、全局小端规范帧结构
 
 每个规范帧固定由 **4 字节小端帧头**（`WL_WIRE_NATIVE_HEADER = 4`）和 **Payload**（`0..2048` 字节，`WL_WIRE_MAX_PAYLOAD = 2048`）组成，最大规范帧长度为 **2052 字节**：
 
@@ -32,7 +32,7 @@ Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包�
 
 ## 二、RPC 定长小端子头（`kind = 1, 2, 3`）
 
-Wire v2 取消了旧版变长 `uint64` 会话编码，所有 RPC 字段均为 **32 位小端整数**，通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写；输入缓冲不要求自然对齐：
+所有 RPC 元数据字段均为固定长度的 **32 位小端整数**，通过 `wl_wire_get_u32` / `wl_wire_put_u32` 读写；输入缓冲不要求自然对齐：
 
 ### 1. 请求与成功响应（`WL_WIRE_RPC_REQ = 1`, `WL_WIRE_RPC_RESP = 2`，8 字节）
 
@@ -107,7 +107,7 @@ tag = varint( (field_number << 3) | wire_type )
 
 - 存在位图仅按声明中 `optional` / `optional packed` 字段顺序从 Byte 0 的 LSB（bit 0）起排布；末尾未使用的填充 bit 必须为 `0`。
 - 没有显式 optional 字段时，`presence_bytes = 0`，无位图开销。`packed` 默认必选；从旧版可选 packed 迁移时应写 `optional packed`。
-- 两端需使用一致的字段顺序、类型与 optional 布局。默认必选是 schema 与 C API 规则的变化；没有新增 Wire v2 帧头版本。
+- 两端需使用一致的字段顺序、类型与 optional 布局。
 
 ---
 

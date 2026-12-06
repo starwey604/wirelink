@@ -7,7 +7,7 @@
 
 #include "control.h"
 
-/* Both schema revisions use the current 0.14 codec/Wire v2 contract. These
+/* Both schema revisions use the current 0.14 codec and wire contract. These
  * fixtures test schema evolution and borrow semantics, not compiler ABI history. */
 static bool points_into(const void *pointer, size_t length,
                         const uint8_t *storage, size_t storage_length) {

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Wire v2 fixed little-endian RPC subheader vectors, session 0x12345678. */
+/* Fixed little-endian RPC subheader vectors, session 0x12345678. */
 static const struct { uint32_t operation; int32_t status; size_t length; uint8_t bytes[12]; } rpc_vectors[] = {
   {1U, 0, 8U, {0x78, 0x56, 0x34, 0x12, 0x01, 0x00, 0x00, 0x00}},
   {1U, 1, 12U, {0x78, 0x56, 0x34, 0x12, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00}},
