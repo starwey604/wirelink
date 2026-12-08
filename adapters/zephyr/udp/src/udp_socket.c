@@ -25,17 +25,17 @@ bool wl_zephyr_udp_socket_readable(const wl_zephyr_udp_socket_t *io) {
          (descriptor.revents & (ZSOCK_POLLIN | ZSOCK_POLLERR | ZSOCK_POLLHUP | ZSOCK_POLLNVAL));
 }
 
-wl_err_t wl_zephyr_udp_socket_open(wl_zephyr_udp_socket_t *io, const struct net_sockaddr_in *local,
-                                   const struct net_sockaddr_in *peer) {
+static wl_err_t open_socket(wl_zephyr_udp_socket_t *io, const struct net_sockaddr_in *local,
+                            const struct net_sockaddr_in *peer) {
   int socket_fd, wake_fd;
-  if (io == NULL || local == NULL || peer == NULL)
+  if (io == NULL || local == NULL)
     return WL_ERR_INVALID_ARG;
   if (k_is_in_isr())
     return WL_ERR_REENTRANT;
   if (io->opened)
     return WL_ERR_INVALID_STATE;
-  if (local->sin_family != NET_AF_INET || peer->sin_family != NET_AF_INET || peer->sin_port == 0 ||
-      peer->sin_addr.s_addr == NET_INADDR_ANY)
+  if (local->sin_family != NET_AF_INET || (peer && (peer->sin_family != NET_AF_INET ||
+      peer->sin_port == 0 || peer->sin_addr.s_addr == NET_INADDR_ANY)))
     return WL_ERR_INVALID_ARG;
   socket_fd = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
   if (socket_fd < 0)
@@ -51,10 +51,20 @@ wl_err_t wl_zephyr_udp_socket_open(wl_zephyr_udp_socket_t *io, const struct net_
   }
   io->socket_fd = socket_fd;
   io->wake_fd = wake_fd;
-  io->peer = *peer;
+  io->peer = peer ? *peer : (struct net_sockaddr_in){0};
   atomic_clear(&io->stopped);
   io->opened = true;
   return WL_OK;
+}
+
+wl_err_t wl_zephyr_udp_socket_open(wl_zephyr_udp_socket_t *io, const struct net_sockaddr_in *local,
+                                   const struct net_sockaddr_in *peer) {
+  return peer ? open_socket(io, local, peer) : WL_ERR_INVALID_ARG;
+}
+
+wl_err_t wl_zephyr_udp_socket_open_unbound(wl_zephyr_udp_socket_t *io,
+                                           const struct net_sockaddr_in *local) {
+  return open_socket(io, local, NULL);
 }
 
 wl_err_t wl_zephyr_udp_socket_close(wl_zephyr_udp_socket_t *io) {
@@ -136,9 +146,8 @@ wl_err_t wl_zephyr_udp_socket_wait(wl_zephyr_udp_socket_t *io, bool receive_read
   return WL_OK;
 }
 
-wl_err_t wl_zephyr_udp_socket_receive(wl_zephyr_udp_socket_t *io, uint8_t *buffer, size_t capacity,
-                                      size_t maximum_frame, size_t *received) {
-  struct net_sockaddr_in source = {0};
+wl_err_t wl_zephyr_udp_socket_receive_from(wl_zephyr_udp_socket_t *io, uint8_t *buffer,
+    size_t capacity, size_t maximum_frame, size_t *received, struct net_sockaddr_in *source) {
   ssize_t length;
   const wl_err_t error = check_open(io);
   if (received != NULL)
@@ -147,12 +156,12 @@ wl_err_t wl_zephyr_udp_socket_receive(wl_zephyr_udp_socket_t *io, uint8_t *buffe
     return error;
   if (atomic_get(&io->stopped))
     return WL_ERR_CANCELLED;
-  if (buffer == NULL || received == NULL || maximum_frame == 0 || maximum_frame > 65507U ||
-      capacity <= maximum_frame)
+  if (buffer == NULL || received == NULL || source == NULL || maximum_frame == 0 ||
+      maximum_frame > 65507U || capacity <= maximum_frame)
     return WL_ERR_INVALID_ARG;
   struct net_iovec vector = {.iov_base = buffer, .iov_len = maximum_frame + 1U};
   struct net_msghdr message = {
-      .msg_name = &source, .msg_namelen = sizeof(source), .msg_iov = &vector, .msg_iovlen = 1};
+      .msg_name = source, .msg_namelen = sizeof(*source), .msg_iov = &vector, .msg_iovlen = 1};
   length = zsock_recvmsg(io->socket_fd, &message, ZSOCK_MSG_DONTWAIT);
   if (length < 0) {
     if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
@@ -161,11 +170,23 @@ wl_err_t wl_zephyr_udp_socket_receive(wl_zephyr_udp_socket_t *io, uint8_t *buffe
   }
   if ((message.msg_flags & ZSOCK_MSG_TRUNC) != 0 || (size_t)length > maximum_frame)
     return WL_ERR_FRAME_TOO_LONG;
-  if (length == 0 || message.msg_namelen != sizeof(source) || source.sin_family != NET_AF_INET ||
-      source.sin_port != io->peer.sin_port || source.sin_addr.s_addr != io->peer.sin_addr.s_addr)
+  if (length == 0 || message.msg_namelen != sizeof(*source) || source->sin_family != NET_AF_INET)
     return WL_ERR_BAD_FRAME;
   *received = (size_t)length;
   return WL_OK;
+}
+
+wl_err_t wl_zephyr_udp_socket_receive(wl_zephyr_udp_socket_t *io, uint8_t *buffer, size_t capacity,
+                                      size_t maximum_frame, size_t *received) {
+  struct net_sockaddr_in source;
+  wl_err_t error = wl_zephyr_udp_socket_receive_from(io, buffer, capacity, maximum_frame,
+                                                     received, &source);
+  if (error == WL_OK && (source.sin_port != io->peer.sin_port ||
+                         source.sin_addr.s_addr != io->peer.sin_addr.s_addr)) {
+    *received = 0;
+    return WL_ERR_BAD_FRAME;
+  }
+  return error;
 }
 
 wl_packet_submit_t wl_zephyr_udp_socket_classify_send(ssize_t result, size_t length,
@@ -180,13 +201,18 @@ wl_packet_submit_t wl_zephyr_udp_socket_classify_send(ssize_t result, size_t len
   return WL_PACKET_FAILED;
 }
 
-wl_packet_submit_t wl_zephyr_udp_socket_send(wl_zephyr_udp_socket_t *io, const uint8_t *buffer,
-                                             size_t length) {
+wl_packet_submit_t wl_zephyr_udp_socket_send_to(wl_zephyr_udp_socket_t *io,
+    const uint8_t *buffer, size_t length, const struct net_sockaddr_in *destination) {
   ssize_t result;
   if (check_open(io) != WL_OK || atomic_get(&io->stopped) || buffer == NULL || length == 0 ||
-      length > 65507U)
+      length > 65507U || destination == NULL || destination->sin_family != NET_AF_INET)
     return WL_PACKET_FAILED;
   result = zsock_sendto(io->socket_fd, buffer, length, ZSOCK_MSG_DONTWAIT,
-                        (const struct net_sockaddr *)&io->peer, sizeof(io->peer));
+                        (const struct net_sockaddr *)destination, sizeof(*destination));
   return wl_zephyr_udp_socket_classify_send(result, length, result < 0 ? errno : 0);
+}
+
+wl_packet_submit_t wl_zephyr_udp_socket_send(wl_zephyr_udp_socket_t *io, const uint8_t *buffer,
+                                             size_t length) {
+  return wl_zephyr_udp_socket_send_to(io, buffer, length, io ? &io->peer : NULL);
 }

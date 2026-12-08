@@ -62,6 +62,19 @@
 #include <wirelink/zephyr/uart_poll.h>
 #endif
 
+#ifdef CONFIG_WIRELINK_ZEPHYR_USB_CDC
+#include <wirelink/zephyr/usb_cdc.h>
+#define WL_ZEPHYR_USB_CDC_DT_DEFINE(name, id) \
+  static struct { \
+    WL_ZEPHYR_DT_MEMBERS(wl_zephyr_usb_cdc); \
+    uint8_t fifo[DT_PROP(id, rx_fifo_size)]; \
+  } name = {.open = wl_zephyr_usb_cdc_transport, .config = { \
+    .uart = DEVICE_DT_GET(DT_PHANDLE(id, uart)), .fifo_storage = {(name).fifo, sizeof((name).fifo)}, \
+    .dtr_poll_ms = DT_PROP(id, dtr_poll_ms), .require_dtr = DT_PROP(id, require_dtr), \
+    .disable_rx_batching = DT_PROP(id, disable_rx_batching), \
+    .auto_enable = !DT_PROP(id, no_auto_enable) && !DT_PROP(id, composite_device)}}
+#endif
+
 #ifdef CONFIG_WIRELINK_ZEPHYR_USB_BULK
 #include <wirelink/zephyr/usb_bulk.h>
 #define WL_ZEPHYR_USB_BULK_DT_DEFINE(name, id) \
@@ -111,19 +124,25 @@ typedef struct {
   unsigned service_budget;
   uint32_t retry_ms;
   wl_clock_t clock;
+  bool learn_peer;
 } wl_zephyr_udp_dt_config_t;
 
-/* A fixed peer is required by the adapter; if omitted from DT, supply it in
- * name.config before opening. Convert to network byte order only at open. */
+/* Convert numeric fixed peers to network byte order only at open. */
 static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
     const wl_zephyr_udp_dt_config_t *dt) {
   wl_zephyr_udp_config_t config = {
     .local = {.sin_family = NET_AF_INET, .sin_port = net_htons(dt->local_port)},
-    .peer = {.sin_family = NET_AF_INET, .sin_port = net_htons(dt->peer_port)},
+    .learn_peer = dt->learn_peer,
     .service_budget = dt->service_budget, .retry_ms = dt->retry_ms, .clock = dt->clock
   };
-  if (dt->peer_addr == NULL || net_addr_pton(NET_AF_INET, dt->peer_addr, &config.peer.sin_addr) < 0)
+  if (dt->peer_addr) {
+    if (!dt->peer_port || net_addr_pton(NET_AF_INET, dt->peer_addr, &config.peer.sin_addr) < 0)
+      return NULL;
+    config.peer.sin_family = NET_AF_INET;
+    config.peer.sin_port = net_htons(dt->peer_port);
+  } else if (dt->peer_port || !dt->learn_peer) {
     return NULL;
+  }
   return wl_zephyr_udp_transport(adapter, &config);
 }
 
@@ -135,7 +154,7 @@ static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
   } name = {.open = wl_zephyr_udp_dt_open, .config = { \
     .local_port = DT_PROP(id, local_port), .peer_port = DT_PROP(id, peer_port), \
     .peer_addr = DT_PROP_OR(id, peer_addr, NULL), .service_budget = DT_PROP(id, service_budget), \
-    .retry_ms = DT_PROP(id, retry_ms), .clock = {wl_zephyr_now_ms, NULL}}}
+    .learn_peer = DT_PROP(id, learn_peer), .retry_ms = DT_PROP(id, retry_ms), .clock = {wl_zephyr_now_ms, NULL}}}
 #endif
 
 #define WL_ZEPHYR_DT_UNSUPPORTED(name, id) BUILD_ASSERT(0, "Unsupported Wirelink transport compatible")
@@ -144,7 +163,8 @@ static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
     (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_bulk), (WL_ZEPHYR_USB_BULK_DT_DEFINE), \
       (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_udp), (WL_ZEPHYR_UDP_DT_DEFINE), \
         (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_can), (WL_ZEPHYR_CAN_DT_DEFINE), \
-                     (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_spi), (WL_ZEPHYR_SPI_DT_DEFINE), \
-                                  (WL_ZEPHYR_DT_UNSUPPORTED))))))))))(name, id)
+          (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_spi), (WL_ZEPHYR_SPI_DT_DEFINE), \
+            (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_cdc), (WL_ZEPHYR_USB_CDC_DT_DEFINE), \
+              (WL_ZEPHYR_DT_UNSUPPORTED))))))))))))(name, id)
 
 #endif /* WIRELINK_ZEPHYR_H_ */

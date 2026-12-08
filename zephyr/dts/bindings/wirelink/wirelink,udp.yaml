@@ -18,7 +18,10 @@ properties:
     default: 0
     min: 0
     max: 65535
-    description: Fixed peer port; if omitted, set it before binding.
+    description: Port for a fixed peer; omit with learn-peer.
+  learn-peer:
+    type: boolean
+    description: Learn the remote peer dynamically on valid session OPEN (or first valid frame); release on session teardown.
   service-budget:
     type: int
     default: 8

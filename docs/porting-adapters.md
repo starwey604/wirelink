@@ -111,6 +111,20 @@ UART 等流式链路使用节点内的 `wl_packet_stream_t`，可按需增加 `w
 2. 若返回 `WL_ERR_WOULD_BLOCK`，驱动仍在停机；若返回 `WL_ERR_BUSY`，节点仍在排空。保持缓冲有效，待进展后用最新时间重试关闭。
 3. 硬件错误传给调用方处理。关闭返回 `WL_OK` 后，驱动已停止，半帧 RX、物理租约与终态回调均已清理，可以释放或重用存储。
 
+### Zephyr UDP：固定对端或动态监听
+
+`wirelink,udp` 的固定对端需要成对设置 `peer-addr` 和非零 `peer-port`。需要接收地址未知的主机时，省略这两项并设置 `learn-peer;`。会话服务端只接受合法 OPEN 建立绑定；连接前的 PING 和 RPC 请求收到 `WL_ERR_NOT_CONNECTED`，竞争客户端的 OPEN 收到 `WL_ERR_BUSY`。拒绝包按当前分帧发给请求源。无会话节点从首个合法帧学习对端。
+
+`NET_EVENT_IF_DOWN` 会唤醒 owner：绑定具体 IP 时仅响应所属接口，通配地址响应所有接口。启用 `CONFIG_NET_MGMT_EVENT` 时，活动会话无须等租约超时，下一步即以 `WL_SESSION_CLOSE_LINK_LOST` 结束。服务端释放学到的对端并清空旧 RX 包。owner 可在绑定后调用 `wl_zephyr_udp_set_peer(&adapter, &peer)` 固定目的 IPv4 地址和端口；固定对端会保留。
+
+### Zephyr USB CDC-ACM：把 DTR 与会话生命周期相连
+
+在 USB 控制器下声明专用的 `zephyr,cdc-acm-uart` 子节点，用 `wirelink,usb-cdc` 的 `uart` 指向它。使用 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 和普通节点绑定即可启动独立 USBD 设备；CMake 自动选用 `cobs_crc16`。整帧写入 CDC FIFO 即可释放发送缓冲，不需要 `irq_tx_complete`，也不代表主机已收到。设置 `require-dtr;` 后，DTR 未拉高时提交立即返回 `WL_PACKET_FAILED`。
+
+主机撤销 DTR 或发生 USB 复位、拔线、挂起时，适配器唤醒 owner，活动会话以 `WL_SESSION_CLOSE_LINK_LOST` 结束。卡住的发送以 `WL_PACKET_TX_ERROR` 完成，owner 回收这笔发送时会收到 `WL_ERR_IO`。使用 `wl_zephyr_node_run` 的常驻服务端应在 `on_error` 中处理这次断线并返回 `true` 继续监听。未拼完的 COBS 帧不会延续到下一条连接。
+
+独立设备自动转发 USBD 事件。复合设备设置 `composite-device;`，由应用注册 CDC 类：把对应 UART 的 `USBD_MSG_CDC_ACM_CONTROL_LINE_STATE` 交给 `wl_zephyr_usb_cdc_notify_line_state`，把 `USBD_MSG_RESET`、`USBD_MSG_SUSPEND`、`USBD_MSG_VBUS_REMOVED` 交给 `wl_zephyr_usb_cdc_notify_link_loss`。若没有 DTR 事件，设非零 `dtr-poll-ms` 指定 owner 采样间隔（毫秒）；默认不轮询。回收适配器存储前须停止应用侧通知。
+
 ### Zephyr CAN：一个 native 包对应一帧
 
 在 overlay 中用 `wirelink,can` 指向控制器，应用仍然用
@@ -235,4 +249,4 @@ while (example_running()) {
 
 简化 RPC 从下一次 owner step 才开始超时；`_ex` 和 SDK 使用显式时刻，排队时间计入预算。恢复可写、RX 到达、关闭或未挂表调用都应能唤醒 owner，不应依赖固定周期轮询。
 
-现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。
+现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB CDC-ACM、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。

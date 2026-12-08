@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink USB CDC-ACM serial transport
+compatible: "wirelink,usb-cdc"
+include: base.yaml
+
+properties:
+  uart:
+    type: phandle
+    required: true
+    description: CDC-ACM UART used exclusively by Wirelink.
+  rx-fifo-size:
+    type: int
+    default: 2048
+    min: 1
+  dtr-poll-ms:
+    type: int
+    default: 0
+    min: 0
+    description: DTR sample interval in milliseconds; zero uses line-state notifications only.
+  require-dtr:
+    type: boolean
+    description: Fail TX immediately unless host DTR is asserted.
+  disable-rx-batching:
+    type: boolean
+    description: Wake on each RX callback rather than a delimiter or byte budget.
+  udc:
+    type: phandle
+    description: Standalone device controller; defaults to zephyr_udc0.
+  vid:
+    type: int
+    default: 0x2fe3
+    min: 0
+    max: 65535
+  pid:
+    type: int
+    default: 0x574d
+    min: 0
+    max: 65535
+  manufacturer:
+    type: string
+    default: "Wirelink"
+  product:
+    type: string
+    default: "Wirelink USB CDC"
+  max-power:
+    type: int
+    default: 100
+    min: 0
+    max: 250
+    description: Maximum bus power in 2 mA units.
+  composite-device:
+    type: boolean
+    description: Application owns the USB device and registers the CDC-ACM class.
+  no-auto-enable:
+    type: boolean
+    description: Leave standalone device enablement to the application.

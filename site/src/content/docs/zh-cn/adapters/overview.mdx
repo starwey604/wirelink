@@ -14,6 +14,7 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 | 物理链路 | Zephyr 端（Devicetree） | 主机端 CMake (`TRANSPORT`) | 默认分帧 / 对齐策略 | 典型场景 |
 | :--- | :--- | :--- | :--- | :--- |
 | **UART / RS-485** | [`wirelink,uart`](/wirelink/zh-cn/adapters/uart/)（自动选 DMA 或 IRQ） | `TRANSPORT serial`（`Wirelink::serial`） | 自动推断 `cobs_crc16` | 板间串口、隔离 485、调试串口 |
+| **USB CDC-ACM** | `wirelink,usb-cdc`（独立或复合 USB 设备） | 虚拟串口 | `cobs_crc16` | 在主机打开串口，通过 DTR 感知断线 |
 | **USB Vendor Bulk** | [`wirelink,usb-bulk`](/wirelink/zh-cn/adapters/usb-bulk/)（原生 USBD Bulk 类） | `TRANSPORT usb_bulk`（`Wirelink::usb`） | `native` + 512 字节 RX 对齐 | 高吞吐传感器回传、高速上位机控制 |
 | **UDP/IPv4** | [`wirelink,udp`](/wirelink/zh-cn/adapters/udp/)（原生 Zephyr Socket） | `TRANSPORT udp`（`Wirelink::udp`） | `native` | 以太网/Wi-Fi 控制器、本地双进程联调 |
 | **CAN / CAN FD** | `wirelink,can`（控制器 phandle：`can`） | — | `native`，每包一帧 | 标准 ID 点对点，扩展 ID 多节点互联 |
@@ -28,7 +29,7 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 
 在 Zephyr 工程中，Wirelink 将底层适配器选型、缓冲区声明、USB 描述符与 Kconfig 依赖收口到了 Devicetree 与 CMake：
 
-- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）、`WIRELINK_ZEPHYR_SPI`、`WIRELINK_ZEPHYR_CAN` 或 `WIRELINK_ZEPHYR_UDP`。
+- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_CDC` 或 `WIRELINK_ZEPHYR_USB_BULK`（支持独立 USBD 设备）、`WIRELINK_ZEPHYR_SPI`、`WIRELINK_ZEPHYR_CAN` 或 `WIRELINK_ZEPHYR_UDP`。
 - **CMake 自动推断分帧与对齐**：`wirelink_target_schema(app device.wl NODE device)` 会根据 Kconfig 自动为串口目标注入 `FRAMING cobs_crc16`，为纯 USB Bulk 目标注入 `RX_UNIT_ALIGN 512`。
 - **单头文件与 1 行绑定**：业务源码只需 `#include <wirelink/zephyr.h>`，通过 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 定义静态适配器，再以 `wl_zephyr_transport_dt(...)` 绑定并交给 `wl_zephyr_node_run()` 驱动。
 
@@ -121,6 +122,12 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
     {/* [/docs:zephyr_hello_usb_overlay] */}
   </TabItem>
 </Tabs>
+
+### USB CDC-ACM：让主机通过串口连接
+
+在 USB 控制器下声明专用的 `zephyr,cdc-acm-uart` 子节点，再用 `wirelink,usb-cdc` 的 `uart` 引用它。绑定时自动启用独立 USB 设备，关闭时禁用。收发使用 COBS/CRC16，整帧写入 CDC FIFO 即完成本地 TX。设置 `require-dtr;` 后，主机未拉高 DTR 时发送立即失败。
+
+DTR 从高变低、USB 复位、挂起或拔线都会唤醒 owner，中止卡住的 TX，并以 `WL_SESSION_CLOSE_LINK_LOST` 结束活动会话。复合设备设 `composite-device;`，由应用注册 CDC 类并调用 `wl_zephyr_usb_cdc_notify_line_state` 通知 DTR 变化，调用 `wl_zephyr_usb_cdc_notify_link_loss` 通知 USB 链路中断。无法推送 DTR 事件时设置 `dtr-poll-ms`；默认值 0 表示不轮询。
 
 ### SPI：两端块长相同，一次事务双向传输
 

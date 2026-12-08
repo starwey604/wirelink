@@ -9,6 +9,8 @@ Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/adapters/ove
 
 | Link | Zephyr role | Host transport | Framing |
 | --- | --- | --- | --- |
+| USB CDC-ACM | `wirelink,usb-cdc`: standalone or composite | Serial port | `cobs_crc16` |
+| [UDP/IPv4](/wirelink/adapters/udp/) | `wirelink,udp`: fixed or learned peer | `TRANSPORT udp` | `native` by default |
 | SPI | `wirelink,spi`: controller or peripheral | Linux controller: `TRANSPORT spi` | `length16_crc16` |
 | CAN / CAN FD | `wirelink,can` | — | `native` |
 
@@ -33,3 +35,36 @@ For RPCs, choose FD: even an empty business rejection needs a 12-byte payload.
 Standard IDs suit point-to-point links (routes 1–255). Extended IDs add source and
 destination addresses (0–63) and allow routes 1–16383. When several links share one
 controller, set `shared-bus` on each and let the application start and stop it.
+
+## USB CDC-ACM: expose a serial port
+
+Point `uart` at a dedicated `zephyr,cdc-acm-uart` child of your USB controller.
+Bind the node with `wl_zephyr_transport_dt(link)`; the standalone device enables USB
+at bind and disables it at close. TX completes when the CDC FIFO accepts the frame.
+
+```dts
+&zephyr_udc0 {
+  status = "okay";
+  wl_cdc: cdc-acm { compatible = "zephyr,cdc-acm-uart"; };
+};
+
+/ {
+  wl_link: wirelink-cdc {
+    compatible = "wirelink,usb-cdc";
+    uart = <&wl_cdc>;
+    require-dtr;
+  };
+};
+```
+
+With `require-dtr`, writes fail immediately until the host asserts DTR.
+A falling DTR edge, USB reset, suspend or cable removal wakes the owner, aborts a
+stalled write and closes an active session with `WL_SESSION_CLOSE_LINK_LOST`.
+If a write was aborted, the owner also receives `WL_ERR_IO` when it retires that
+write. A server using `wl_zephyr_node_run` can handle that error in its
+`on_error` callback and return `true` to keep serving.
+
+For a composite device, add `composite-device;`, register the CDC class in your
+USBD configuration and forward line-state and link-loss events to
+`wl_zephyr_usb_cdc_notify_line_state` and `wl_zephyr_usb_cdc_notify_link_loss`.
+Set `dtr-poll-ms` if line-state events are unavailable; zero disables periodic checks.

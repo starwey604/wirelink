@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-相比虚拟串口（CDC ACM），**USB Vendor Bulk** 天然带有包边界、无需 COBS 转义与软件 CRC 计算，也绕开了操作系统 TTY 缓冲层开销。Wirelink 内建的 Zephyr USB Bulk 类与主机端 `Wirelink::usb` 直接基于物理端点传输规范帧。
+相比[虚拟串口（`wirelink,usb-cdc`）](/wirelink/zh-cn/adapters/overview/)，**USB Vendor Bulk** 天然带有包边界、无需 COBS 转义与软件 CRC 计算，也绕开了操作系统 TTY 缓冲层开销。Wirelink 内建的 Zephyr USB Bulk 类与主机端 `Wirelink::usb` 直接基于物理端点传输规范帧。
 
 - **零额外封装开销**：`framing = native;` 直接传递 4 字节帧头规范帧。
 - **零拷贝 RX 租约**：Zephyr USB OUT 请求直接写入节点 RX 槽，按 512 字节单元长度预留（覆盖全速 64 B / 高速 512 B 的短包与 ZLP 终结）。

@@ -14,8 +14,7 @@ typedef wl_zephyr_udp_socket_state_t wl_zephyr_udp_socket_t;
 
 #define WL_ZEPHYR_UDP_SOCKET_INITIALIZER {.socket_fd = -1, .wake_fd = -1}
 
-/* Numeric IPv4 only; no discovery, first-packet learning or IP configuration.
- * Both addresses remain unchanged until close. Local port zero is allowed. */
+/* Fixed IPv4 peer. Local port zero selects an ephemeral port. */
 wl_err_t wl_zephyr_udp_socket_open(wl_zephyr_udp_socket_t *io, const struct net_sockaddr_in *local,
                                    const struct net_sockaddr_in *peer);
 /* Idempotent; owner only, AFTER all notifying/stopping threads have joined. */
@@ -39,6 +38,13 @@ wl_err_t wl_zephyr_udp_socket_receive(wl_zephyr_udp_socket_t *io, uint8_t *buffe
  * peer receipt. Never retain buffer or create an adapter-side retry queue. */
 wl_packet_submit_t wl_zephyr_udp_socket_send(wl_zephyr_udp_socket_t *io, const uint8_t *buffer,
                                              size_t length);
+/* Owner-only, source-aware operations for adapter admission. */
+wl_err_t wl_zephyr_udp_socket_open_unbound(wl_zephyr_udp_socket_t *io,
+                                           const struct net_sockaddr_in *local);
+wl_err_t wl_zephyr_udp_socket_receive_from(wl_zephyr_udp_socket_t *io, uint8_t *buffer,
+    size_t capacity, size_t maximum_frame, size_t *received, struct net_sockaddr_in *source);
+wl_packet_submit_t wl_zephyr_udp_socket_send_to(wl_zephyr_udp_socket_t *io,
+    const uint8_t *buffer, size_t length, const struct net_sockaddr_in *destination);
 /* Pure syscall-result classification, shared with deterministic error tests. */
 wl_packet_submit_t wl_zephyr_udp_socket_classify_send(ssize_t result, size_t length,
                                                       int socket_error);

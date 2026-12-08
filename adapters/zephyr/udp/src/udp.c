@@ -2,10 +2,35 @@
 #include "wirelink/zephyr/udp.h"
 #include "udp_socket_contract.h"
 #include <zephyr/net/socket.h>
+#include "wirelink/wire.h"
+#include "wirelink/endpoint.h"
+#include "wirelink/cobs.h"
+#include "wirelink/crc.h"
+#ifdef CONFIG_NET_MGMT_EVENT
+#include <zephyr/net/net_event.h>
+#include <zephyr/net/net_if.h>
+#endif
 #include <limits.h>
 #include <string.h>
 
 static const wl_transport_ops_t transport_ops;
+static bool valid_peer(const struct net_sockaddr_in *peer) {
+  return peer && peer->sin_family == NET_AF_INET && peer->sin_port &&
+         peer->sin_addr.s_addr != NET_INADDR_ANY;
+}
+
+#ifdef CONFIG_NET_MGMT_EVENT
+static void interface_event(struct net_mgmt_event_callback *cb, uint64_t event,
+                            struct net_if *iface) {
+  wl_zephyr_udp_t *a = CONTAINER_OF(cb, wl_zephyr_udp_t, net_cb);
+  if (event == NET_EVENT_IF_DOWN && (a->config.local.sin_addr.s_addr == NET_INADDR_ANY ||
+      net_if_ipv4_addr_lookup_by_iface(iface, &a->config.local.sin_addr))) {
+    atomic_set(&a->link_lost, 1);
+    wl_zephyr_udp_notify(a);
+  }
+}
+#endif
+
 static uint32_t remaining(const wl_zephyr_udp_t *a, uint32_t now) {
   return (int32_t)(now - a->retry_due) >= 0 ? 0U : a->retry_due - now;
 }
@@ -26,13 +51,20 @@ static wl_err_t open_socket(wl_zephyr_udp_t *a, const wl_zephyr_udp_config_t *c,
   a->port = port;
   if (a->config.maximum_tx_datagram_size == 0U)
     a->config.maximum_tx_datagram_size = saved.maximum_datagram_size;
-  return wl_zephyr_udp_socket_open(&a->io, &saved.local, &saved.peer);
+  if (valid_peer(&saved.peer)) {
+    wl_err_t error = wl_zephyr_udp_socket_open(&a->io, &saved.local, &saved.peer);
+    a->have_peer = error == WL_OK;
+    return error;
+  }
+  if (saved.learn_peer && !saved.peer.sin_port && !saved.peer.sin_addr.s_addr)
+    return wl_zephyr_udp_socket_open_unbound(&a->io, &saved.local);
+  return WL_ERR_INVALID_ARG;
 }
 wl_packet_submit_t wl_zephyr_udp_submit(void *user, const uint8_t *data, size_t length,
                                         wl_packet_token_t token) {
   (void)token;
   wl_zephyr_udp_t *a = user;
-  if (a == NULL || !a->io.opened || atomic_get(&a->io.stopped) ||
+  if (a == NULL || !a->io.opened || !a->have_peer || atomic_get(&a->io.stopped) ||
       length > a->config.maximum_tx_datagram_size)
     return WL_PACKET_FAILED;
   if (a->retry_pending && remaining(a, a->config.clock.now_ms(a->config.clock.user_data)))
@@ -51,6 +83,78 @@ wl_packet_submit_t wl_zephyr_udp_submit(void *user, const uint8_t *data, size_t 
   }
   return result;
 }
+/* Admission replies always go to the sender, never through the TX peer. */
+static void reject_session(wl_zephyr_udp_t *a, const struct net_sockaddr_in *source,
+                           uint32_t id, wl_err_t reason) {
+  uint8_t wire[WL_WIRE_SESSION_FRAME_SIZE + 4U];
+  size_t n = WL_WIRE_SESSION_FRAME_SIZE;
+  uint8_t *frame = a->framing == WL_NODE_LENGTH16_CRC16 ? wire + 2 : wire;
+  if (wl_wire_session_seal(frame, n, WL_WIRE_SESSION_REJECT, id, 0, reason) != WL_OK) return;
+  switch (a->framing) {
+  case WL_NODE_NATIVE:
+    break;
+#ifdef CONFIG_WIRELINK_STREAM_LENGTH16_CRC16
+  case WL_NODE_LENGTH16_CRC16: {
+    wire[0] = (uint8_t)n;
+    wire[1] = 0;
+    n += 2;
+    uint16_t crc = wl_crc16_ccitt_false(wire, n);
+    wire[n++] = (uint8_t)(crc >> 8);
+    wire[n++] = (uint8_t)crc;
+    break;
+  }
+#endif
+#ifdef CONFIG_WIRELINK_STREAM_COBS_CRC16
+  case WL_NODE_COBS_CRC16: {
+    uint8_t native[WL_WIRE_SESSION_FRAME_SIZE + 2U];
+    memcpy(native, frame, n);
+    uint16_t crc = wl_crc16_ccitt_false(native, n);
+    native[n] = (uint8_t)(crc >> 8);
+    native[n + 1] = (uint8_t)crc;
+    if (wl_cobs_encode(native, sizeof(native), wire, sizeof(wire) - 1U, &n) != WL_OK) return;
+    wire[n++] = 0;
+    break;
+  }
+#endif
+  default:
+    return;
+  }
+  if (n <= a->config.maximum_tx_datagram_size &&
+      wl_zephyr_udp_socket_send_to(&a->io, wire, n, source) == WL_PACKET_SENT)
+    ++a->sent;
+}
+
+static bool admit(wl_zephyr_udp_t *a, const struct net_sockaddr_in *source,
+                  const uint8_t *data, size_t length) {
+  if (a->have_peer && source->sin_port == a->io.peer.sin_port &&
+      source->sin_addr.s_addr == a->io.peer.sin_addr.s_addr) return true;
+  if (!a->config.learn_peer) return false;
+  wl_wire_frame_t frame;
+  if (wl_wire_native_none_read(data, length, &frame) != WL_OK) return false;
+  if (a->session_server) {
+    wl_session_frame_t control;
+    wl_rpc_metadata_t rpc;
+    bool open = false;
+    uint32_t id = 0;
+    if (frame.kind == WL_WIRE_SESSION && wl_wire_session_read(&frame, &control) == WL_OK) {
+      open = control.op == WL_WIRE_SESSION_OPEN;
+      if (open || control.op == WL_WIRE_SESSION_PING) id = control.session;
+    } else if (frame.kind == WL_WIRE_RPC_REQ &&
+               wl_wire_rpc_read(frame.kind, frame.payload, frame.length, &rpc) == WL_OK) {
+      id = rpc.session;
+    }
+    if (a->have_peer || !open) {
+      if (id) reject_session(a, source, id, a->have_peer ? WL_ERR_BUSY : WL_ERR_NOT_CONNECTED);
+      return false;
+    }
+  } else if (a->have_peer) {
+    return false;
+  }
+  a->io.peer = *source;
+  a->have_peer = a->peer_learned = true;
+  return true;
+}
+
 wl_err_t wl_zephyr_udp_service(wl_zephyr_udp_t *a, uint32_t now) {
   if (a == NULL || !a->io.opened)
     return WL_ERR_INVALID_STATE;
@@ -72,11 +176,13 @@ wl_err_t wl_zephyr_udp_service(wl_zephyr_udp_t *a, uint32_t now) {
     if (error != WL_OK)
       return error;
     size_t length = 0U;
-    error = wl_zephyr_udp_socket_receive(&a->io, claim.span.data, claim.span.length,
-                                         a->config.maximum_datagram_size, &length);
-    if (error == WL_OK && a->config.decode)
-      error = a->config.decode(claim.span.data, length, &length);
+    struct net_sockaddr_in source;
+    error = wl_zephyr_udp_socket_receive_from(&a->io, claim.span.data, claim.span.length,
+                                              a->config.maximum_datagram_size, &length, &source);
+    if (error == WL_OK && a->config.decode &&
+        a->config.decode(claim.span.data, length, &length) != WL_OK) error = WL_ERR_BAD_FRAME;
     if (error == WL_OK && length > a->rx_frame_max) error = WL_ERR_FRAME_TOO_LONG;
+    if (error == WL_OK && !admit(a, &source, claim.span.data, length)) error = WL_ERR_BAD_FRAME;
     if (error == WL_OK) {
       error = wl_packet_rx_commit(a->port, &claim, length);
       if (error != WL_OK) {
@@ -108,6 +214,7 @@ wl_io_readiness_t wl_zephyr_udp_readiness(const wl_zephyr_udp_t *a, uint32_t now
     r.runnable = wl_packet_rx_available(a->port);
     r.blocked = !r.runnable;
   }
+  if (a->session && atomic_get(&a->link_lost)) r.runnable = true;
   if (a->retry_pending)
     wl_io_readiness_merge(&r, wl_io_readiness_at(remaining(a, now)));
   return r;
@@ -137,6 +244,11 @@ wl_err_t wl_zephyr_udp_close(wl_zephyr_udp_t *a) {
     return WL_ERR_INVALID_ARG;
   if (!a->io.opened)
     return WL_OK;
+#ifdef CONFIG_NET_MGMT_EVENT
+  /* Zephyr holds its callback-list mutex throughout dispatch. Removing under
+   * that same mutex joins any in-flight notification before closing wake_fd. */
+  net_mgmt_del_event_callback(&a->net_cb);
+#endif
   wl_packet_stop(a->port);
   return wl_zephyr_udp_socket_close(&a->io);
 }
@@ -171,9 +283,41 @@ static wl_err_t transport_attach(wl_transport_t *transport, const wl_transport_a
   if (!config.maximum_tx_datagram_size) config.maximum_tx_datagram_size = info->tx_wire_max;
   if (config.maximum_datagram_size > info->rx_wire_max) return WL_ERR_INVALID_ARG;
   wl_err_t error = open_socket(adapter, &config, info->port);
-  if (error == WL_OK) adapter->rx_frame_max = info->stream
-      ? info->stream->config.maximum_rx_frame_size : info->rx_wire_max;
+  if (error == WL_OK) {
+    adapter->rx_frame_max = info->stream ? info->stream->config.maximum_rx_frame_size
+                                         : info->rx_wire_max;
+    adapter->session = info->session_role != WL_SESSION_NONE;
+    adapter->session_server = info->session_role == WL_SESSION_SERVER;
+    adapter->framing = info->framing;
+#ifdef CONFIG_NET_MGMT_EVENT
+    net_mgmt_init_event_callback(&adapter->net_cb, interface_event, NET_EVENT_IF_DOWN);
+    net_mgmt_add_event_callback(&adapter->net_cb);
+#endif
+  }
   return error;
+}
+
+wl_err_t wl_zephyr_udp_set_peer(wl_zephyr_udp_t *a, const struct net_sockaddr_in *peer) {
+  if (!a || !a->io.opened || !valid_peer(peer)) return WL_ERR_INVALID_ARG;
+  a->io.peer = *peer;
+  a->have_peer = true;
+  a->peer_learned = a->retry_pending = false;
+  wl_packet_activity(a->port);
+  return WL_OK;
+}
+
+static void transport_reset_peer(wl_transport_t *transport) {
+  wl_zephyr_udp_t *a = (wl_zephyr_udp_t *)transport;
+  if (!a->io.opened || !a->have_peer || !a->peer_learned) return;
+  a->have_peer = a->peer_learned = a->retry_pending = false;
+  memset(&a->io.peer, 0, sizeof(a->io.peer));
+  wl_packet_borrow_t stale;
+  while (wl_packet_rx_borrow(a->port, &stale) == WL_OK)
+    (void)wl_packet_rx_release(a->port, &stale);
+}
+
+static int transport_take_link_loss(wl_transport_t *transport) {
+  return atomic_set(&((wl_zephyr_udp_t *)transport)->link_lost, 0) != 0;
 }
 
 static wl_packet_submit_t transport_submit(wl_transport_t *transport, const uint8_t *data,
@@ -201,6 +345,7 @@ static const wl_transport_ops_t transport_ops = {
   .attach = transport_attach, .submit = transport_submit, .notify = transport_notify,
   .service = transport_service, .readiness = transport_readiness,
   .wait = transport_wait, .stop = transport_stop,
+  .reset_peer = transport_reset_peer, .take_link_loss = transport_take_link_loss,
 };
 
 wl_transport_t *wl_zephyr_udp_transport(wl_zephyr_udp_t *adapter,

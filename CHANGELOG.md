@@ -1,5 +1,14 @@
 # Release notes
 
+- Zephyr UDP servers can use `learn-peer` to accept one session client at a time
+  and release its address on teardown. Interface-down events wake the owner and
+  close the session. Explicit peers, including those set by `wl_zephyr_udp_set_peer`,
+  stay pinned.
+- Add Zephyr `wirelink,usb-cdc` for COBS/CRC16 over standalone or composite
+  CDC-ACM. DTR deassertion and USB link loss terminate the session and fail a
+  stalled write. TX completes at CDC FIFO acceptance; `require-dtr` optionally
+  gates writes on host readiness.
+
 - Add fixed-block full-duplex SPI for Zephyr controllers and peripherals and
   Linux `spidev` controllers. Both ends use `length16_crc16` with optional
   DRDY signaling or controller polling. The installed `Wirelink::spi`

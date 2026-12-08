@@ -59,6 +59,25 @@ config WIRELINK_ZEPHYR_UART_DMA
 	help
 	  Callbacks stage bytes only. Owner decodes COBS and drives the endpoint.
 	  Stop waits for actual DMA buffer returns and callback quiescence.
+config WIRELINK_ZEPHYR_USB_CDC
+	bool "USB CDC-ACM COBS/CRC16 packet adapter"
+	depends on SERIAL && SERIAL_SUPPORT_INTERRUPT
+	default y if DT_HAS_WIRELINK_USB_CDC_ENABLED
+	select UART_INTERRUPT_DRIVEN
+	select UART_LINE_CTRL
+	select WIRELINK_BYTE_FIFO_COBS
+	select WIRELINK_ZEPHYR_WAIT if MULTITHREADING
+config WIRELINK_ZEPHYR_USB_CDC_DEVICE
+	bool "Standalone Wirelink USB CDC-ACM device"
+	# The standalone class supplies the adapter's SERIAL_SUPPORT_INTERRUPT.
+	# Select the adapter here, not the device from the adapter (dependency cycle).
+	depends on DT_HAS_WIRELINK_USB_CDC_ENABLED
+	depends on DT_HAS_ZEPHYR_CDC_ACM_UART_ENABLED
+	default y if !$(dt_compat_any_has_prop,$(DT_COMPAT_WIRELINK_USB_CDC),composite-device,True)
+	select USB_DEVICE_STACK_NEXT
+	select SERIAL
+	select USBD_CDC_ACM_CLASS
+	select WIRELINK_ZEPHYR_USB_CDC
 config WIRELINK_ZEPHYR_USB_BULK
 	bool "Native/NONE USB vendor bulk packet adapter"
 	default y if DT_HAS_WIRELINK_USB_BULK_ENABLED
@@ -113,8 +132,10 @@ config WIRELINK_ZEPHYR_UDP
 	depends on !NET_SOCKETS_OFFLOAD
 	default y if DT_HAS_WIRELINK_UDP_ENABLED
 	select ZVFS_EVENTFD
+	imply NET_MGMT
+	imply NET_MGMT_EVENT
 	help
-	  Owner-only sockets, fixed peer and latched eventfd waiting. Optional
+	  Owner-only sockets, fixed or learned peer and latched eventfd waiting. Optional
 	  selected transport decoder; no adapter thread or heap.
 
 config WIRELINK_ZEPHYR_HOT_IRAM

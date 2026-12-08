@@ -6,3 +6,29 @@ sidebar:
 ---
 
 Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/adapters/udp/).
+
+## Zephyr: listen without knowing the client's address
+
+```dts
+/ {
+  wl_link: wirelink-udp {
+    compatible = "wirelink,udp";
+    local-port = <50008>;
+    learn-peer;
+  };
+};
+```
+
+A session server learns the address and port from a valid OPEN. Before that,
+a PING or RPC request receives `WL_ERR_NOT_CONNECTED`. While connected, the
+server replies `WL_ERR_BUSY` to a competing OPEN at its source address; the
+current client keeps the session. Teardown discards queued packets from the old
+peer so a new client can connect on the same listening port. A stateless node
+instead learns from the first valid frame.
+
+For a fixed peer, set both `peer-addr` and `peer-port` instead. After binding,
+the owner can pin a new IPv4 address and port with `wl_zephyr_udp_set_peer`.
+With `CONFIG_NET_MGMT_EVENT`, interface-down wakes the owner and ends an active
+session with `WL_SESSION_CLOSE_LINK_LOST`. A wildcard listener observes every
+interface; an address-bound listener observes only the interface owning that address.
+Only learned peers are released.
