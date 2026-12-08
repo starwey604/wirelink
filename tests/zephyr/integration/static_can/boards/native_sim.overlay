@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/ {
+  wl_link: wirelink-can {
+    compatible = "wirelink,can";
+    can = <&can_loopback0>;
+  };
+};

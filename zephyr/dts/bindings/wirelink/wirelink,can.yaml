@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink native packets over single Classic CAN or CAN FD frames
+compatible: "wirelink,can"
+include: base.yaml
+
+properties:
+  can:
+    type: phandle
+    required: true
+    description: CAN controller.
+  id-mode:
+    type: string
+    default: "std"
+    enum: ["std", "ext"]
+    description: Standard point-to-point IDs or extended addressed IDs.
+  local-id:
+    type: int
+    default: 0
+    min: 0
+    max: 63
+    description: Local address in extended IDs.
+  peer-id:
+    type: int
+    default: 0
+    min: 0
+    max: 63
+    description: Remote address in extended IDs.
+  fd:
+    type: boolean
+    description: Send FD frames and accept long FD payloads. Requires CONFIG_CAN_FD_MODE.
+  brs:
+    type: boolean
+    description: Switch bitrate during the FD data phase.
+  bitrate:
+    type: int
+    default: 0
+    min: 0
+    description: Arbitration bitrate in bit/s; zero preserves controller timing.
+  bitrate-data:
+    type: int
+    default: 0
+    min: 0
+    description: FD data bitrate in bit/s; zero preserves controller timing.
+  shared-bus:
+    type: boolean
+    description: Use an externally configured and started controller without stopping it at close.
+  force-fallback-filter:
+    type: boolean
+    description: Reserve only one RX filter rather than one per receive route and kind.

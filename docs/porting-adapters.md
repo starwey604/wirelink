@@ -111,6 +111,51 @@ UART 等流式链路使用节点内的 `wl_packet_stream_t`，可按需增加 `w
 2. 若返回 `WL_ERR_WOULD_BLOCK`，驱动仍在停机；若返回 `WL_ERR_BUSY`，节点仍在排空。保持缓冲有效，待进展后用最新时间重试关闭。
 3. 硬件错误传给调用方处理。关闭返回 `WL_OK` 后，驱动已停止，半帧 RX、物理租约与终态回调均已清理，可以释放或重用存储。
 
+### Zephyr CAN：一个 native 包对应一帧
+
+在 overlay 中用 `wirelink,can` 指向控制器，应用仍然用
+`WL_ZEPHYR_TRANSPORT_DT_DEFINE(link, DT_NODELABEL(wl_link))` 定义 transport，
+再调用 `<node>_bind(&self, wl_zephyr_transport_dt(link))`。启用 `CONFIG_CAN=y`；
+使用 FD 时还要启用 `CONFIG_CAN_FD_MODE=y`。
+
+```dts
+/ {
+  wl_link: wirelink-can {
+    compatible = "wirelink,can";
+    can = <&flexcan0>;
+    id-mode = "ext";
+    local-id = <1>;
+    peer-id = <2>;
+    fd;
+    brs;
+    shared-bus;
+  };
+};
+```
+
+这个例子连接节点 1 与节点 2；对端交换两个地址。多个节点共用一个控制器时，
+每个对端使用独立的 transport 并设 `shared-bus`，由应用统一配置、启动和停止控制器。
+独占时可省略该属性；适配器按需设置 FD 模式及非零的 `bitrate` / `bitrate-data`
+（bit/s），且只停止由自己启动的控制器。Zephyr 没有读取当前位时序的通用接口：
+若设置速率后启动失败，已写入的速率会保留。需要保留应用原有时序时，两项速率均留零。
+
+| 地址模式 | 仲裁 ID（高位在左） | 路由 ID |
+| --- | --- | --- |
+| `std`（默认，点对点） | 优先级 3 位 · 路由 8 位 | 1–255 |
+| `ext` | 优先级 3 位 · 路由 14 位 · 目的 6 位 · 源 6 位 | 1–16383 |
+
+优先级 0–4 依次为 SESSION、RPC 请求、RPC 响应、RPC 错误、普通消息。
+`wl_zephyr_can_id_encode` / `wl_zephyr_can_id_decode` 可用于抓包诊断。
+CAN 数据区不含 4 字节 Wirelink 包头。Classic 最多传 8 字节；FD 也原样传 0–8 字节，
+9–63 字节则在数据区首字节记录实际长度，尾部补零到合法 DLC。例如，8 字节会话帧
+无需前缀；12 字节 RPC 错误占用 16 字节数据区。没有分片。可在 WLC 生成时用
+`--max-payload` 和 `--max-route-id` 检查协议是否适合链路；绑定时也会检查收发上界。
+
+接收端优先为每个订阅的路由与种类安装精确过滤器。超过 16 项、硬件槽不足、
+没有路由表或使用 `force-fallback-filter` 时，改用单个过滤器（扩展模式仍匹配源/目的地址）。
+RX 槽已满则丢弃新帧并增加 `rx_drops`。Bus-off 或控制器停止会唤醒 owner；
+下次 step 以 `WL_SESSION_CLOSE_LINK_LOST` 结束活动会话。关闭和复用遵循上述异步租约规则。
+
 ## 三、Host / RTOS 事件循环
 
 桌面 UDP 程序包含 `<wirelink/udp.h>` 并链接 `Wirelink::udp`。CMake 工程启用 C 和 CXX，应用源文件按 C11 编译，由 C++ 链接器链接 Asio 库。
@@ -148,4 +193,4 @@ while (example_running()) {
 
 简化 RPC 从下一次 owner step 才开始超时；`_ex` 和 SDK 使用显式时刻，排队时间计入预算。恢复可写、RX 到达、关闭或未挂表调用都应能唤醒 owner，不应依赖固定周期轮询。
 
-现成适配器： [Zephyr](../adapters/zephyr/)（UART DMA / IRQ、USB Bulk）、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。
+现成适配器： [Zephyr](../adapters/zephyr/)（CAN / CAN FD、UART DMA / IRQ、USB Bulk、UDP）、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。

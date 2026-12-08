@@ -71,6 +71,19 @@
       .auto_recover = !DT_PROP(id, no_auto_recover)}}
 #endif
 
+#ifdef CONFIG_WIRELINK_ZEPHYR_CAN
+#include <wirelink/zephyr/can.h>
+#define WL_ZEPHYR_CAN_DT_DEFINE(name, id) \
+  static struct { WL_ZEPHYR_DT_MEMBERS(wl_zephyr_can); } name = { \
+    .open = wl_zephyr_can_transport, .config = { \
+      .can = DEVICE_DT_GET(DT_PHANDLE(id, can)), \
+      .id_mode = DT_ENUM_HAS_VALUE(id, id_mode, ext) ? WL_ZEPHYR_CAN_ID_EXT : WL_ZEPHYR_CAN_ID_STD, \
+      .local_id = DT_PROP(id, local_id), .peer_id = DT_PROP(id, peer_id), \
+      .fd = DT_PROP(id, fd), .brs = DT_PROP(id, brs), .shared_bus = DT_PROP(id, shared_bus), \
+      .bitrate = DT_PROP(id, bitrate), .bitrate_data = DT_PROP(id, bitrate_data), \
+      .force_fallback_filter = DT_PROP(id, force_fallback_filter)}}
+#endif
+
 #ifdef CONFIG_WIRELINK_ZEPHYR_UDP
 #include <wirelink/zephyr/udp.h>
 
@@ -112,6 +125,7 @@ static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
   COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_uart), (WL_ZEPHYR_UART_DT_DEFINE), \
     (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_bulk), (WL_ZEPHYR_USB_BULK_DT_DEFINE), \
       (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_udp), (WL_ZEPHYR_UDP_DT_DEFINE), \
-                   (WL_ZEPHYR_DT_UNSUPPORTED))))))(name, id)
+        (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_can), (WL_ZEPHYR_CAN_DT_DEFINE), \
+                     (WL_ZEPHYR_DT_UNSUPPORTED))))))))(name, id)
 
 #endif /* WIRELINK_ZEPHYR_H_ */

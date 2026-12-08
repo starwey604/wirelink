@@ -1,5 +1,10 @@
 # Release notes
 
+- Add the Zephyr `wirelink,can` single-frame adapter. Classic CAN carries up
+  to 8 native payload bytes and CAN FD up to 63. Extended IDs address multiple
+  peers on one controller; route filters and bus-off notifications integrate
+  with the generated node and lease-session lifecycle.
+
 - Schema-v1 supports bounded repeated fields such as `repeated CanFrame frames<16>`.
   Generated C stores the count and elements inline; each active element uses the
   existing repeated-field wire encoding. Nodes and host SDKs accept these fields

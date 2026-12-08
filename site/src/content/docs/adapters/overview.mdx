@@ -6,3 +6,12 @@ sidebar:
 ---
 
 Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/adapters/overview/).
+
+## Single-frame CAN on Zephyr
+
+Use `wirelink,can` with native framing. Classic CAN carries up to 8 payload bytes;
+CAN FD carries up to 63. Both send an 8-byte session control without a length prefix.
+For RPCs, choose FD: even an empty business rejection needs a 12-byte payload.
+Standard IDs suit point-to-point links (routes 1–255). Extended IDs add source and
+destination addresses (0–63) and allow routes 1–16383. When several links share one
+controller, set `shared-bus` on each and let the application start and stop it.

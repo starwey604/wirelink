@@ -93,6 +93,12 @@ config WIRELINK_ZEPHYR_UART_IRQ_TIMING
 config WIRELINK_ZEPHYR_UART_IRQ_NOTIFICATION_DIAGNOSTICS
 	bool "UART notification diagnostics"
 	depends on WIRELINK_ZEPHYR_UART_IRQ
+config WIRELINK_ZEPHYR_CAN
+	bool "Single-frame CAN and CAN FD packet adapter"
+	depends on CAN
+	default y if DT_HAS_WIRELINK_CAN_ENABLED
+	select WIRELINK_ZEPHYR_WAIT if MULTITHREADING
+
 config WIRELINK_ZEPHYR_UDP
 	bool "Native IPv4 UDP packet adapter"
 	depends on MULTITHREADING && NET_SOCKETS && NET_NATIVE_IPV4 && NET_NATIVE_UDP

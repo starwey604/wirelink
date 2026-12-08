@@ -16,9 +16,10 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 | **UART / RS-485** | [`wirelink,uart`](/wirelink/zh-cn/adapters/uart/)（自动选 DMA 或 IRQ） | `TRANSPORT serial`（`Wirelink::serial`） | 自动推断 `cobs_crc16` | 板间串口、隔离 485、调试串口 |
 | **USB Vendor Bulk** | [`wirelink,usb-bulk`](/wirelink/zh-cn/adapters/usb-bulk/)（原生 USBD Bulk 类） | `TRANSPORT usb_bulk`（`Wirelink::usb`） | `native` + 512 字节 RX 对齐 | 高吞吐传感器回传、高速上位机控制 |
 | **UDP/IPv4** | [`wirelink,udp`](/wirelink/zh-cn/adapters/udp/)（原生 Zephyr Socket） | `TRANSPORT udp`（`Wirelink::udp`） | `native` | 以太网/Wi-Fi 控制器、本地双进程联调 |
-| **自定义总线（CAN / SPI）** | 通过 `wl_transport_ops_t` 或 `bind_sync` 接入 | 同左或 `TRANSPORT loopback` | 依链路选 `native` 或 `length16` | CAN-FD、SPI 从机、共享内存 IPC |
+| **CAN / CAN FD** | `wirelink,can`（控制器 phandle：`can`） | — | `native`，每包一帧 | 标准 ID 点对点，扩展 ID 多节点互联 |
+| **自定义总线（SPI 等）** | 通过 `wl_transport_ops_t` 或 `bind_sync` 接入 | 同左或 `TRANSPORT loopback` | 依链路选 `native` 或 `length16` | SPI 从机、共享内存 IPC |
 
-对于自定义总线（如 CAN-FD 或片间 SPI），实现 [自定义驱动指南](/wirelink/zh-cn/how-to/custom-drivers/) 中的 `wl_transport_ops_t` 即可；`src/` 核心不会察觉底层链路差异。
+对于自定义总线（如片间 SPI），实现 [自定义驱动指南](/wirelink/zh-cn/how-to/custom-drivers/) 中的 `wl_transport_ops_t` 即可；`src/` 核心不会察觉底层链路差异。
 
 ---
 
@@ -26,7 +27,7 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 
 在 Zephyr 工程中，Wirelink 将底层适配器选型、缓冲区声明、USB 描述符与 Kconfig 依赖收口到了 Devicetree 与 CMake：
 
-- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）或 `WIRELINK_ZEPHYR_UDP`。
+- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）、`WIRELINK_ZEPHYR_CAN` 或 `WIRELINK_ZEPHYR_UDP`。
 - **CMake 自动推断分帧与对齐**：`wirelink_target_schema(app device.wl NODE device)` 会根据 Kconfig 自动为串口目标注入 `FRAMING cobs_crc16`，为纯 USB Bulk 目标注入 `RX_UNIT_ALIGN 512`。
 - **单头文件与 1 行绑定**：业务源码只需 `#include <wirelink/zephyr.h>`，通过 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 定义静态适配器，再以 `wl_zephyr_transport_dt(...)` 绑定并交给 `wl_zephyr_node_run()` 驱动。
 
@@ -119,6 +120,12 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
     {/* [/docs:zephyr_hello_usb_overlay] */}
   </TabItem>
 </Tabs>
+
+### CAN：先按负载选帧，再按拓扑选 ID
+
+Classic 可传 0–8 字节，FD 可传 0–63 字节（均不含 4 字节 native 包头）。8 字节会话控制帧在两种模式下都不加长度前缀。带 RPC 的节点应选 FD：仅 RPC 错误的负载就有 12 字节。两种模式都不分片。
+
+在 `prj.conf` 中启用 `CONFIG_CAN=y`，用 `compatible = "wirelink,can"; can = <&flexcan0>;` 声明链路。默认使用 11 位 ID，路由范围 1–255。多对端时设置 `id-mode = "ext"`、`local-id` 和 `peer-id`，路由范围扩大到 1–16383。使用 FD 时设置 `fd;` 并启用 `CONFIG_CAN_FD_MODE=y`。同一个控制器上的多条链路均设 `shared-bus;`，由应用配置并启动控制器，每个节点只移除自己的接收过滤器。参见[完整 overlay 与帧格式](https://github.com/starwey604/wirelink/blob/main/docs/porting-adapters.md)。
 
 ---
 
