@@ -7,6 +7,24 @@ sidebar:
 
 Read the [guide and examples in Simplified Chinese](/wirelink/zh-cn/adapters/overview/).
 
+| Link | Zephyr role | Host transport | Framing |
+| --- | --- | --- | --- |
+| SPI | `wirelink,spi`: controller or peripheral | Linux controller: `TRANSPORT spi` | `length16_crc16` |
+| CAN / CAN FD | `wirelink,can` | — | `native` |
+
+## Full-duplex SPI: match the block size on both ends
+
+Set the same 8–2056 byte block size on both peers, large enough for their largest wire frame.
+Each transaction can carry one frame in **each** direction; an idle direction sends zeros.
+Use `drdy-gpios` to let the peripheral request clocks, or set a controller poll interval.
+Without DRDY, Zephyr DT defaults to a 1 ms poll; Linux requires an explicit `poll_ms`.
+
+On Linux, enable `WIRELINK_BUILD_SPI_ADAPTER`, load the `spi` package component and
+bind the node to `wl_spi_transport(spi)`. On Zephyr, bind a `wirelink,spi` child of
+the SPI bus. Peripheral mode needs asynchronous SPI; keep its staging buffers alive
+through close. If the driver cannot cancel an armed transfer, clock one final block
+before reclaiming the buffers.
+
 ## Single-frame CAN on Zephyr
 
 Use `wirelink,can` with native framing. Classic CAN carries up to 8 payload bytes;

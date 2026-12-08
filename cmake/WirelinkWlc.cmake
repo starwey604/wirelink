@@ -267,7 +267,7 @@ function(wirelink_target_schema target)
       set(component usb)
     elseif(WL_TRANSPORT STREQUAL "loopback")
       set(component packet_loopback)
-    elseif(WL_TRANSPORT MATCHES "^(udp|serial)$")
+    elseif(WL_TRANSPORT MATCHES "^(udp|serial|spi)$")
       set(component "${WL_TRANSPORT}")
     else()
       message(FATAL_ERROR "wirelink_target_schema: unknown TRANSPORT '${WL_TRANSPORT}'")
@@ -278,6 +278,11 @@ function(wirelink_target_schema target)
         message(FATAL_ERROR "TRANSPORT ${WL_TRANSPORT} requires ${transport_lib}; enable or load that Wirelink component first")
       endif()
     endif()
+  endif()
+  if(NOT DEFINED WL_FRAMING AND (WL_TRANSPORT STREQUAL "spi" OR
+      (DEFINED ZEPHYR_BASE AND CONFIG_WIRELINK_ZEPHYR_SPI AND NOT CONFIG_WIRELINK_ZEPHYR_UART_IRQ
+       AND NOT CONFIG_WIRELINK_ZEPHYR_UART_DMA AND NOT CONFIG_WIRELINK_ZEPHYR_USB_BULK)))
+    set(WL_FRAMING length16_crc16)
   endif()
   if(NOT DEFINED WL_FRAMING AND (WL_TRANSPORT STREQUAL "serial" OR
       (DEFINED ZEPHYR_BASE AND NOT CONFIG_WIRELINK_ZEPHYR_USB_BULK AND

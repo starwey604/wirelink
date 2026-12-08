@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink full-duplex fixed-block SPI link
+compatible: "wirelink,spi"
+include: spi-device.yaml
+
+properties:
+  role:
+    type: string
+    default: "controller"
+    enum: ["controller", "peripheral"]
+  block-size:
+    type: int
+    required: true
+    min: 8
+    max: 2056
+    description: Exact bytes per chip-select transaction, identical at both ends.
+  drdy-gpios:
+    type: phandle-array
+    description: Peripheral output, controller rising-to-active interrupt input.
+  poll-ms:
+    type: int
+    min: 0
+    description: Controller poll interval (default 1 without DRDY, 0 with DRDY).
+  service-budget:
+    type: int
+    default: 4
+    min: 1
+    max: 16
+  inter-frame-delay-us:
+    type: int
+    default: 0
+    min: 0
+    max: 65535

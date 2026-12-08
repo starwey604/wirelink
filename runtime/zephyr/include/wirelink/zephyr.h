@@ -71,6 +71,24 @@
       .auto_recover = !DT_PROP(id, no_auto_recover)}}
 #endif
 
+#ifdef CONFIG_WIRELINK_ZEPHYR_SPI
+#include <wirelink/zephyr/spi.h>
+#define WL_ZEPHYR_SPI_DT_DEFINE(name, id) \
+  static struct { \
+    WL_ZEPHYR_DT_MEMBERS(wl_zephyr_spi); \
+    _Alignas(WL_NODE_BUFFER_ALIGN) uint8_t tx[ROUND_UP(DT_PROP(id, block_size), WL_NODE_BUFFER_ALIGN)]; \
+    _Alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[ROUND_UP(DT_PROP(id, block_size), WL_NODE_BUFFER_ALIGN)]; \
+  } name = {.open = wl_zephyr_spi_transport, .config = { \
+    .spi = SPI_DT_SPEC_GET(id, SPI_WORD_SET(8) | SPI_TRANSFER_MSB | \
+      (DT_ENUM_HAS_VALUE(id, role, peripheral) ? SPI_OP_MODE_PERIPHERAL : SPI_OP_MODE_CONTROLLER)), \
+    .drdy = GPIO_DT_SPEC_GET_OR(id, drdy_gpios, {0}), \
+    .tx_buf = {(name).tx, sizeof((name).tx)}, .rx_buf = {(name).rx, sizeof((name).rx)}, \
+    .block_size = DT_PROP(id, block_size), .role = DT_ENUM_HAS_VALUE(id, role, peripheral) ? \
+      WL_ZEPHYR_SPI_ROLE_PERIPHERAL : WL_ZEPHYR_SPI_ROLE_CONTROLLER, \
+    .poll_ms = DT_PROP_OR(id, poll_ms, COND_CODE_1(DT_NODE_HAS_PROP(id, drdy_gpios), (0), (1))), \
+    .service_budget = DT_PROP(id, service_budget), .inter_frame_delay_us = DT_PROP(id, inter_frame_delay_us)}}
+#endif
+
 #ifdef CONFIG_WIRELINK_ZEPHYR_CAN
 #include <wirelink/zephyr/can.h>
 #define WL_ZEPHYR_CAN_DT_DEFINE(name, id) \
@@ -126,6 +144,7 @@ static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
     (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_bulk), (WL_ZEPHYR_USB_BULK_DT_DEFINE), \
       (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_udp), (WL_ZEPHYR_UDP_DT_DEFINE), \
         (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_can), (WL_ZEPHYR_CAN_DT_DEFINE), \
-                     (WL_ZEPHYR_DT_UNSUPPORTED))))))))(name, id)
+                     (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_spi), (WL_ZEPHYR_SPI_DT_DEFINE), \
+                                  (WL_ZEPHYR_DT_UNSUPPORTED))))))))))(name, id)
 
 #endif /* WIRELINK_ZEPHYR_H_ */

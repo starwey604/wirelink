@@ -6,7 +6,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_wl}/zephyr/uar
 zephyr_include_directories(${_wl}/include ${_wl}/runtime/zephyr/include
   ${_wl}/adapters/zephyr/uart_dma/include ${_wl}/adapters/zephyr/uart_irq/include
   ${_wl}/adapters/zephyr/uart_poll/include ${_wl}/adapters/zephyr/usb_bulk/include
-  ${_wl}/adapters/zephyr/udp/include ${_wl}/adapters/zephyr/can/include)
+  ${_wl}/adapters/zephyr/udp/include ${_wl}/adapters/zephyr/can/include
+  ${_wl}/adapters/zephyr/spi/include)
 if(CONFIG_WIRELINK)
   if(CONFIG_DCACHE OR CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)
     if(CONFIG_DCACHE AND CONFIG_DCACHE_LINE_SIZE GREATER 32)
@@ -37,6 +38,7 @@ zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_UART_IRQ ${_wl}/adapters/zep
 zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_UART_POLL_EXPERIMENTAL ${_wl}/adapters/zephyr/uart_poll/src/uart_poll.c)
 zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_USB_BULK ${_wl}/adapters/zephyr/usb_bulk/src/usb_bulk.c)
 zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_USB_BULK_DEVICE ${_wl}/adapters/zephyr/usb_bulk/src/usb_bulk_device.c)
+zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_SPI ${_wl}/adapters/zephyr/spi/src/spi.c)
 zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_CAN ${_wl}/adapters/zephyr/can/src/can.c)
 zephyr_library_sources_ifdef(CONFIG_WIRELINK_ZEPHYR_UDP
   ${_wl}/adapters/zephyr/udp/src/udp.c ${_wl}/adapters/zephyr/udp/src/udp_socket.c)

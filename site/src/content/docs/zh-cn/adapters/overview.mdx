@@ -17,9 +17,10 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 | **USB Vendor Bulk** | [`wirelink,usb-bulk`](/wirelink/zh-cn/adapters/usb-bulk/)（原生 USBD Bulk 类） | `TRANSPORT usb_bulk`（`Wirelink::usb`） | `native` + 512 字节 RX 对齐 | 高吞吐传感器回传、高速上位机控制 |
 | **UDP/IPv4** | [`wirelink,udp`](/wirelink/zh-cn/adapters/udp/)（原生 Zephyr Socket） | `TRANSPORT udp`（`Wirelink::udp`） | `native` | 以太网/Wi-Fi 控制器、本地双进程联调 |
 | **CAN / CAN FD** | `wirelink,can`（控制器 phandle：`can`） | — | `native`，每包一帧 | 标准 ID 点对点，扩展 ID 多节点互联 |
-| **自定义总线（SPI 等）** | 通过 `wl_transport_ops_t` 或 `bind_sync` 接入 | 同左或 `TRANSPORT loopback` | 依链路选 `native` 或 `length16` | SPI 从机、共享内存 IPC |
+| **全双工 SPI** | `wirelink,spi`（控制器或外设） | Linux 控制器：`TRANSPORT spi`（`Wirelink::spi`） | `length16_crc16`，固定块长 | 双向数据与 RPC 同时传输 |
+| **自定义总线** | 通过 `wl_transport_ops_t` 或 `bind_sync` 接入 | 同左或 `TRANSPORT loopback` | 依链路选 `native` 或 `length16` | 共享内存 IPC |
 
-对于自定义总线（如片间 SPI），实现 [自定义驱动指南](/wirelink/zh-cn/how-to/custom-drivers/) 中的 `wl_transport_ops_t` 即可；`src/` 核心不会察觉底层链路差异。
+对于自定义总线，实现 [自定义驱动指南](/wirelink/zh-cn/how-to/custom-drivers/) 中的 `wl_transport_ops_t` 即可；`src/` 核心不会察觉底层链路差异。
 
 ---
 
@@ -27,7 +28,7 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 
 在 Zephyr 工程中，Wirelink 将底层适配器选型、缓冲区声明、USB 描述符与 Kconfig 依赖收口到了 Devicetree 与 CMake：
 
-- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）、`WIRELINK_ZEPHYR_CAN` 或 `WIRELINK_ZEPHYR_UDP`。
+- **Kconfig 自动推导**：在 `prj.conf` 中打开 `CONFIG_WIRELINK=y` 后，构建系统会检测激活的 Devicetree 节点，自动启用 `WIRELINK_ZEPHYR_UART_DMA`（串口带 `dmas` 时）/ `WIRELINK_ZEPHYR_UART_IRQ`、`WIRELINK_ZEPHYR_USB_BULK`（及独立 USBD 设备）、`WIRELINK_ZEPHYR_SPI`、`WIRELINK_ZEPHYR_CAN` 或 `WIRELINK_ZEPHYR_UDP`。
 - **CMake 自动推断分帧与对齐**：`wirelink_target_schema(app device.wl NODE device)` 会根据 Kconfig 自动为串口目标注入 `FRAMING cobs_crc16`，为纯 USB Bulk 目标注入 `RX_UNIT_ALIGN 512`。
 - **单头文件与 1 行绑定**：业务源码只需 `#include <wirelink/zephyr.h>`，通过 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 定义静态适配器，再以 `wl_zephyr_transport_dt(...)` 绑定并交给 `wl_zephyr_node_run()` 驱动。
 
@@ -120,6 +121,12 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
     {/* [/docs:zephyr_hello_usb_overlay] */}
   </TabItem>
 </Tabs>
+
+### SPI：两端块长相同，一次事务双向传输
+
+在 SPI 总线下声明 `wirelink,spi` 子节点，设置相同的 `block-size`（8–2056 字节），能容纳双方最大的线帧。控制器每次发送也会接收；空闲方向发送全零块。可用 `drdy-gpios` 让外设请求时钟；无 DRDY 时，Zephyr DT 默认每 1 ms 轮询，Linux 需显式设置 `poll_ms`。Linux 构建启用 `WIRELINK_BUILD_SPI_ADAPTER`，用 `wl_spi_open` 打开设备，再绑定 `wl_spi_transport(spi)`。
+
+Zephyr 外设设置 `role = "peripheral"` 并启用异步 SPI。关闭时保留 DMA 缓冲区；如果驱动不能撤销已预备的事务，控制器还要送出最后一个块的时钟，等节点静止后再释放缓冲区。
 
 ### CAN：先按负载选帧，再按拓扑选 ID
 

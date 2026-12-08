@@ -93,6 +93,14 @@ config WIRELINK_ZEPHYR_UART_IRQ_TIMING
 config WIRELINK_ZEPHYR_UART_IRQ_NOTIFICATION_DIAGNOSTICS
 	bool "UART notification diagnostics"
 	depends on WIRELINK_ZEPHYR_UART_IRQ
+config WIRELINK_ZEPHYR_SPI
+	bool "Full-duplex fixed-block SPI packet adapter"
+	depends on SPI
+	default y if DT_HAS_WIRELINK_SPI_ENABLED
+	select WIRELINK_STREAM_LENGTH16_CRC16
+	select WIRELINK_ZEPHYR_WAIT if MULTITHREADING
+	select CACHE_MANAGEMENT if DCACHE
+
 config WIRELINK_ZEPHYR_CAN
 	bool "Single-frame CAN and CAN FD packet adapter"
 	depends on CAN

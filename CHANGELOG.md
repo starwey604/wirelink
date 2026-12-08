@@ -1,5 +1,10 @@
 # Release notes
 
+- Add fixed-block full-duplex SPI for Zephyr controllers and peripherals and
+  Linux `spidev` controllers. Both ends use `length16_crc16` with optional
+  DRDY signaling or controller polling. The installed `Wirelink::spi`
+  component works in C-only projects.
+
 - Add the Zephyr `wirelink,can` single-frame adapter. Classic CAN carries up
   to 8 native payload bytes and CAN FD up to 63. Extended IDs address multiple
   peers on one controller; route filters and bus-off notifications integrate

@@ -156,6 +156,48 @@ CAN 数据区不含 4 字节 Wirelink 包头。Classic 最多传 8 字节；FD �
 RX 槽已满则丢弃新帧并增加 `rx_drops`。Bus-off 或控制器停止会唤醒 owner；
 下次 step 以 `WL_SESSION_CLOSE_LINK_LOST` 结束活动会话。关闭和复用遵循上述异步租约规则。
 
+### SPI：两端先约定同一个块长
+
+Zephyr 和 Linux 使用同一种全双工格式：每次 CS 有效期间，MOSI 和 MISO **各传恰好 `block-size` 字节**。每个方向独立携带一帧或一个空块。前两个字节是小端 native 帧长，随后是 native 帧和大端 CRC16；CRC 覆盖长度和帧，剩余字节补零。全零块表示空闲，CRC 错误只丢弃当前方向的这一帧。
+
+两端均选择 `FRAMING length16_crc16`。块长取 8–2056 字节，至少容纳**两个节点**的 RX/TX wire 上界。C 配置中零表示取本节点两个上界的较大值，不会与对端协商。缓存对齐只影响本地缓冲容量，不改变总线上的字节数。
+
+#### Zephyr：用 DRDY 通知控制器提供时钟
+
+启用 `CONFIG_SPI=y`，把链路声明在 SPI 总线下面；再用 `WL_ZEPHYR_TRANSPORT_DT_DEFINE(link, DT_NODELABEL(wl_link))` 和 `<node>_bind(&self, wl_zephyr_transport_dt(link))` 绑定。
+
+```dts
+&spi0 {
+  wl_link: wirelink@0 {
+    compatible = "wirelink,spi";
+    reg = <0>;
+    spi-max-frequency = <10000000>;
+    block-size = <128>;
+    drdy-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+  };
+};
+```
+
+默认角色为控制器。外设端设置 `role = "peripheral";`，启用 `CONFIG_SPI_PERIPHERAL=y` 和 `CONFIG_SPI_ASYNC=y`，使用支持在完成回调中重新启动异步传输的驱动。DRDY 是外设输出、控制器输入；双方使用相同的有效极性。外设始终预备好一个块：有待发帧时先拉起 DRDY，让控制器移出已预备的空块；外设随后撤销 DRDY，装入数据并重新启动传输后再拉起。控制器每次交换后查看电平，在 RX 有空位时继续读取。每次 service 默认最多交换 4 次，可用 `service-budget`（1–16）和 `inter-frame-delay-us` 调整。
+
+不接 DRDY 时，DT 默认每 1 ms 轮询；接 DRDY 时默认不轮询。显式 `poll-ms = <0>;` 或 C 配置 `poll_ms = 0` 均关闭周期轮询。此时若也没有 DRDY，只有控制器主动发送时才能收到外设数据。
+
+关闭外设时，先请求 `wl_node_close`，**保留节点、适配器及两个 DMA 缓冲区**。若驱动不能取消已预备的块，控制器必须再提供一次完整事务的时钟，即使 DRDY 已撤销。等完成回调归还缓冲区后重试关闭；节点静止后才可重绑。
+
+#### Linux：在纯 C 工程使用 spidev 控制器
+
+构建 Wirelink 时启用 `-DWIRELINK_BUILD_SPI_ADAPTER=ON`。使用方加载 `find_package(Wirelink REQUIRED COMPONENTS spi)`，再用 `wirelink_target_schema(app device.wl NODE controller TRANSPORT spi)` 自动选择分帧并链接。包含 `<wirelink/spi.h>`：
+
+```c
+wl_spi_config_t cfg = {
+  .device = "/dev/spidev0.0", .speed_hz = 10000000, .block_size = 128,
+  .drdy_chip = "/dev/gpiochip0", .drdy_line = 3
+};
+```
+
+检查 `wl_spi_open(&spi, &cfg, &os_error)` 的返回值，再用
+`controller_bind(&self, wl_spi_transport(spi))` 绑定。无 DRDY 时省略 `drdy_chip` 并设置非零 `poll_ms`。owner 使用 `wl_node_poll` 等待 GPIO 边沿、节点唤醒和协议期限；节点关闭成功后再调用 `wl_spi_close(spi)`。
+
 ## 三、Host / RTOS 事件循环
 
 桌面 UDP 程序包含 `<wirelink/udp.h>` 并链接 `Wirelink::udp`。CMake 工程启用 C 和 CXX，应用源文件按 C11 编译，由 C++ 链接器链接 Asio 库。
@@ -193,4 +235,4 @@ while (example_running()) {
 
 简化 RPC 从下一次 owner step 才开始超时；`_ex` 和 SDK 使用显式时刻，排队时间计入预算。恢复可写、RX 到达、关闭或未挂表调用都应能唤醒 owner，不应依赖固定周期轮询。
 
-现成适配器： [Zephyr](../adapters/zephyr/)（CAN / CAN FD、UART DMA / IRQ、USB Bulk、UDP）、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。
+现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。

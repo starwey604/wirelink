@@ -26,6 +26,11 @@ function(consumer target source)
   add_test(NAME ${target} COMMAND ${target})
 endfunction()
 
+if(EXISTS "${Wirelink_DIR}/Wirelink_spiTargets.cmake")
+  find_package(Wirelink CONFIG REQUIRED COMPONENTS spi)
+  consumer(installed_spi_c spi.c Wirelink::spi)
+endif()
+
 consumer(installed_public_c public.c Wirelink::wirelink)
 # The exported usage requirements upgrade consumers with an older C baseline.
 set_target_properties(installed_public_c PROPERTIES C_STANDARD 90)
