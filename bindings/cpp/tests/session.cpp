@@ -100,7 +100,7 @@ struct LeaseProbe {
     layout.rx_frame_max = layout.rx_wire_max = PROBE_RX_FRAME_MAX;
     layout.tx_frame_max = layout.tx_wire_max = PROBE_TX_FRAME_MAX;
     layout.storage = {probe.requests[0], probe.replies[0], probe.message,
-        sizeof(probe.requests[0]), sizeof(probe.replies[0]), sizeof(probe.message)};
+        sizeof(probe.requests[0]), sizeof(probe.replies[0]), sizeof(probe.message), 1U};
     layout.route = [](wl_endpoint_t *ep, const wl_wire_frame_t *frame) -> wl_err_t {
       if (frame->kind != WL_WIRE_RPC_REQ) return wl_endpoint_response(ep, frame);
       auto *p = reinterpret_cast<LeaseProbe *>(ep);

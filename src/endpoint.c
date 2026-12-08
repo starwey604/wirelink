@@ -17,8 +17,8 @@ enum { FREE, BUILDING, READY, LEASED };
 enum { CALL_FREE, CALL_WAITING, CALL_TERMINAL };
 #define NONE UINT8_MAX
 #define REPLY_FIRST WL_ENDPOINT_CALLS
-#define SESSION_FLIGHT WL_ENDPOINT_TX_COUNT
-#define MESSAGE_TX (WL_ENDPOINT_TX_COUNT - 1U)
+#define SESSION_FLIGHT WL_ENDPOINT_TX_SLOTS_MAX
+#define MESSAGE_FIRST (WL_ENDPOINT_CALLS + WL_ENDPOINT_REPLIES)
 #define CALL_PREFIX (WL_WIRE_NATIVE_HEADER + WL_WIRE_RPC_HEADER_DATA)
 
 static uint32_t instance(const wl_endpoint_t *endpoint) {
@@ -32,9 +32,9 @@ static int expired(uint32_t now, uint32_t deadline) {
 static uint8_t *tx_buf(const wl_endpoint_t *endpoint, unsigned index) {
   if (index < WL_ENDPOINT_CALLS)
     return endpoint->storage.requests + index * (size_t)endpoint->storage.request_stride;
-  if (index < MESSAGE_TX)
+  if (index < MESSAGE_FIRST)
     return endpoint->storage.replies + (index - WL_ENDPOINT_CALLS) * (size_t)endpoint->storage.reply_stride;
-  return endpoint->storage.message;
+  return endpoint->storage.message + (index - MESSAGE_FIRST) * (size_t)endpoint->storage.message_capacity;
 }
 
 static int free_tx(const wl_endpoint_t *endpoint, unsigned first, unsigned end) {
@@ -44,25 +44,29 @@ static int free_tx(const wl_endpoint_t *endpoint, unsigned first, unsigned end) 
 }
 
 /* Admission order across requests, replies and ordinary messages is observable
- * by applications (e.g. Progress followed by Control STOP). Eight TX slots let
- * every ring calculation collapse into a single bitmask instruction. */
+ * by applications (e.g. Progress followed by Control STOP). RPC-first changes only the
+ * choice of the next submission, never the order within a priority class. */
 static void queue_push(wl_endpoint_t *endpoint, unsigned index) {
-  unsigned tail = (endpoint->tx_head + endpoint->tx_count) & WL_ENDPOINT_TX_MASK;
+  unsigned tail = (endpoint->tx_head + endpoint->tx_count) & WL_ENDPOINT_TX_QUEUE_MASK;
   endpoint->tx_queue[tail] = (uint8_t)index;
   ++endpoint->tx_count;
 }
 
 static void queue_pop(wl_endpoint_t *endpoint) {
-  endpoint->tx_head = (uint8_t)((endpoint->tx_head + 1U) & WL_ENDPOINT_TX_MASK);
+  endpoint->tx_head = (uint8_t)((endpoint->tx_head + 1U) & WL_ENDPOINT_TX_QUEUE_MASK);
   --endpoint->tx_count;
 }
 
 static void queue_remove(wl_endpoint_t *endpoint, unsigned index) {
+  if (endpoint->tx_queue[endpoint->tx_head] == index) {
+    queue_pop(endpoint);
+    return;
+  }
   unsigned kept = 0U, count = endpoint->tx_count;
   for (unsigned n = 0U; n < count; ++n) {
-    uint8_t value = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_MASK];
+    uint8_t value = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_QUEUE_MASK];
     if (value != index) {
-      endpoint->tx_queue[(endpoint->tx_head + kept) & WL_ENDPOINT_TX_MASK] = value;
+      endpoint->tx_queue[(endpoint->tx_head + kept) & WL_ENDPOINT_TX_QUEUE_MASK] = value;
       ++kept;
     }
   }
@@ -107,6 +111,7 @@ static void end_session(wl_endpoint_t *ep, wl_session_close_reason_t reason) {
   }
   fail_session_calls(ep, outcome, status);
   /* No unsent frame may escape to the next peer; leave physical leases alone. */
+  ep->msg_claim_slot = NONE;
   while (ep->tx_count) {
     ep->tx[ep->tx_queue[ep->tx_head]].state = FREE;
     queue_pop(ep);
@@ -256,6 +261,9 @@ static int valid_storage(const uint8_t *data, uint16_t capacity, uint16_t minimu
 wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *config) {
   if (endpoint == NULL || config == NULL || config->port == NULL ||
       config->port->config.instance == 0U ||
+      config->tx_priority > WL_TX_PRIORITY_RPC_FIRST || config->msg_policy > WL_MSG_POLICY_OVERWRITE ||
+      config->storage.message_slots > WL_ENDPOINT_MSG_SLOTS_MAX ||
+      (!config->storage.message && config->storage.message_slots) ||
       !valid_storage(config->storage.requests, config->storage.request_stride, CALL_PREFIX) ||
       !valid_storage(config->storage.replies, config->storage.reply_stride,
                      WL_WIRE_NATIVE_HEADER + WL_WIRE_RPC_HEADER_ERR) ||
@@ -275,6 +283,11 @@ wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *c
   }
   endpoint->port = value.port;
   endpoint->storage = value.storage;
+  endpoint->msg_slots = value.storage.message_slots;
+  if (value.storage.message && !endpoint->msg_slots) endpoint->msg_slots = 1U;
+  endpoint->msg_claim_slot = NONE;
+  endpoint->msg_policy = value.msg_policy;
+  endpoint->tx_priority = value.tx_priority;
   endpoint->route = value.route;
   endpoint->on_error = value.on_error;
   endpoint->user = value.user;
@@ -289,9 +302,22 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_claim(wl_endpoint_t *endpoint,
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
   if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
     return WL_ERR_NOT_CONNECTED;
-  if (endpoint->storage.message == NULL) return WL_ERR_NOT_SUPPORTED;
-  if (endpoint->tx[MESSAGE_TX].state != FREE) return WL_ERR_WOULD_BLOCK;
-  *out_frame = endpoint->storage.message;
+  if (!endpoint->msg_slots) return WL_ERR_NOT_SUPPORTED;
+  int slot = free_tx(endpoint, MESSAGE_FIRST, MESSAGE_FIRST + endpoint->msg_slots);
+  if (slot < 0 && endpoint->msg_policy == WL_MSG_POLICY_OVERWRITE) {
+    for (unsigned n = 0; n < endpoint->tx_count; ++n) {
+      unsigned index = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_QUEUE_MASK];
+      if (index >= MESSAGE_FIRST && endpoint->tx[index].state == READY) {
+        queue_remove(endpoint, index);
+        endpoint->tx[index].state = FREE;
+        slot = (int)index;
+        break;
+      }
+    }
+  }
+  if (slot < 0) return WL_ERR_WOULD_BLOCK;
+  endpoint->msg_claim_slot = (uint8_t)slot;
+  *out_frame = tx_buf(endpoint, (unsigned)slot);
   if (out_capacity != NULL) *out_capacity = endpoint->storage.message_capacity;
   return WL_OK;
 }
@@ -303,21 +329,24 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_commit(wl_endpoint_t *endpoint,
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
   if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
     return WL_ERR_NOT_CONNECTED;
-  if (endpoint->storage.message == NULL) return WL_ERR_NOT_SUPPORTED;
-  if (endpoint->tx[MESSAGE_TX].state != FREE) return WL_ERR_WOULD_BLOCK;
+  if (!endpoint->msg_slots) return WL_ERR_NOT_SUPPORTED;
+  unsigned slot = endpoint->msg_claim_slot;
+  if (slot < MESSAGE_FIRST || slot >= MESSAGE_FIRST + endpoint->msg_slots ||
+      endpoint->tx[slot].state != FREE) return WL_ERR_WOULD_BLOCK;
   if (frame_length - WL_WIRE_NATIVE_HEADER > WL_WIRE_MAX_PAYLOAD)
     return WL_ERR_PAYLOAD_TOO_LONG;
   if (frame_length > endpoint->storage.message_capacity)
     return WL_ERR_BUF_TOO_SMALL;
-  uint8_t *frame = endpoint->storage.message;
+  uint8_t *frame = tx_buf(endpoint, slot);
   uint16_t id = (uint16_t)frame[2] | ((uint16_t)frame[3] << 8U);
   if (frame[0] != WL_WIRE_MAGIC || frame[1] != WL_WIRE_MSG || id == 0U)
     return WL_ERR_BAD_FRAME;
-  wl_endpoint_tx_t *tx = &endpoint->tx[MESSAGE_TX];
+  wl_endpoint_tx_t *tx = &endpoint->tx[slot];
   tx->message_id = id;
   tx->length = (uint16_t)frame_length;
   tx->state = READY;
-  queue_push(endpoint, MESSAGE_TX);
+  queue_push(endpoint, slot);
+  endpoint->msg_claim_slot = NONE;
   return WL_OK;
 }
 
@@ -415,7 +444,7 @@ WL_HOT_ATTR wl_err_t wl_endpoint_reply_claim(
       request->operation == 0U || out_slot == NULL || out_payload == NULL)
     return WL_ERR_INVALID_ARG;
   if (endpoint->storage.replies == NULL) return WL_ERR_NOT_SUPPORTED;
-  int index = free_tx(endpoint, REPLY_FIRST, MESSAGE_TX);
+  int index = free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST);
   if (index < 0) return WL_ERR_WOULD_BLOCK;
   uint8_t *frame = tx_buf(endpoint, (unsigned)index);
   endpoint->tx[index].state = BUILDING;
@@ -430,7 +459,7 @@ WL_HOT_ATTR wl_err_t wl_endpoint_reply_claim(
 }
 
 WL_HOT_ATTR void wl_endpoint_reply_abort(wl_endpoint_t *endpoint, uint8_t slot) {
-  if (endpoint != NULL && slot >= REPLY_FIRST && slot < MESSAGE_TX &&
+  if (endpoint != NULL && slot >= REPLY_FIRST && slot < MESSAGE_FIRST &&
       endpoint->tx[slot].state == BUILDING)
     endpoint->tx[slot].state = FREE;
 }
@@ -438,7 +467,7 @@ WL_HOT_ATTR void wl_endpoint_reply_abort(wl_endpoint_t *endpoint, uint8_t slot) 
 static wl_err_t reply_finish(wl_endpoint_t *endpoint, uint8_t slot, uint8_t kind,
                              size_t wire_payload, int32_t status) {
   if (endpoint == NULL || !endpoint->in_step || slot < REPLY_FIRST ||
-      slot >= MESSAGE_TX || endpoint->tx[slot].state != BUILDING)
+      slot >= MESSAGE_FIRST || endpoint->tx[slot].state != BUILDING)
     return WL_ERR_INVALID_ARG;
   wl_endpoint_tx_t *tx = &endpoint->tx[slot];
   if (kind == WL_WIRE_RPC_ERR) {
@@ -605,25 +634,37 @@ WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   if (WL_UNLIKELY(s && s->state != WL_SESSION_ACTIVE)) return 0;
   while (endpoint->tx_count != 0U) {
     unsigned index = endpoint->tx_queue[endpoint->tx_head];
+    if (endpoint->tx_priority == WL_TX_PRIORITY_RPC_FIRST && index >= MESSAGE_FIRST) {
+      for (unsigned n = 1U; n < endpoint->tx_count; ++n) {
+        unsigned candidate = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_QUEUE_MASK];
+        if (candidate < MESSAGE_FIRST) {
+          index = candidate;
+          break;
+        }
+      }
+    }
     wl_endpoint_tx_t *tx = &endpoint->tx[index];
     if (tx->state == READY && index < WL_ENDPOINT_CALLS &&
         (endpoint->calls[tx->call_slot].state != CALL_WAITING ||
          endpoint->calls[tx->call_slot].generation != tx->generation))
       tx->state = FREE;
     if (tx->state != READY) {
-      queue_pop(endpoint);
+      queue_remove(endpoint, index);
       continue;
     }
+    /* The owner's submit callback can enqueue a message. Protect its input
+     * from overwrite as soon as we hand out the pointer, even before return. */
+    tx->state = LEASED;
     wl_err_t error = wl_packet_tx_submit(endpoint->port, tx_buf(endpoint, index),
                                          tx->length, &endpoint->flight_token);
     if (error == WL_ERR_WOULD_BLOCK) {
+      tx->state = READY;
       endpoint->tx_blocked = 1U;
       return 1;
     }
-    queue_pop(endpoint);
+    queue_remove(endpoint, index);
     if (error == WL_OK) {
       endpoint->flight = (uint8_t)index;
-      tx->state = LEASED;
       if (index < WL_ENDPOINT_CALLS) {
         wl_endpoint_call_t *call = &endpoint->calls[tx->call_slot];
         if (call->state == CALL_WAITING && call->generation == tx->generation)
@@ -670,7 +711,7 @@ WL_NOINLINE static wl_err_t session_dispatch(wl_endpoint_t *ep, const wl_wire_fr
 
 WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, uint32_t now, wl_err_t *out_error) {
   if (endpoint->rx_blocked && !endpoint->closed &&
-      free_tx(endpoint, REPLY_FIRST, MESSAGE_TX) < 0)
+      free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST) < 0)
     return 0;
   if (!endpoint->rx_held) {
     if (wl_packet_rx_borrow(endpoint->port, &endpoint->rx) != WL_OK) return 0;
@@ -842,12 +883,12 @@ WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
   }
   if (wl_packet_rx_ready(endpoint->port) &&
       (!endpoint->rx_blocked || endpoint->closed ||
-       free_tx(endpoint, REPLY_FIRST, MESSAGE_TX) >= 0))
+       free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST) >= 0))
     ready = 1;
   if (!endpoint->closed && endpoint->tx_count != 0U &&
       !wl_packet_tx_active(endpoint->port) &&
       (!endpoint->tx_blocked || wl_packet_activity_pending(endpoint->port)))
-    for (unsigned i = 0U; i < WL_ENDPOINT_TX_COUNT; ++i)
+    for (unsigned i = 0U; i < WL_ENDPOINT_TX_SLOTS_MAX; ++i)
       if (endpoint->tx[i].state == READY) ready = 1;
   return ready;
 }
@@ -864,19 +905,19 @@ wl_err_t wl_endpoint_close(wl_endpoint_t *endpoint) {
     s->pending.op = 0;
   }
   endpoint->closed = 1U;
+  endpoint->msg_claim_slot = NONE;
   endpoint->tx_count = 0U;
   wl_packet_stop(endpoint->port);
   for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)
     fail_call(&endpoint->calls[i], WL_RPC_CLOSED, WL_ERR_INVALID_STATE);
-  for (unsigned i = 0U; i < WL_ENDPOINT_TX_COUNT; ++i)
+  for (unsigned i = 0U; i < WL_ENDPOINT_TX_SLOTS_MAX; ++i)
     if (endpoint->tx[i].state != LEASED) endpoint->tx[i].state = FREE;
   return WL_OK;
 }
 
 int wl_endpoint_quiescent(const wl_endpoint_t *endpoint) {
-  if (endpoint->session && (endpoint->session->close_pending || endpoint->session->open_pending ||
-                            endpoint->flight == SESSION_FLIGHT)) return 0;
-  if (!endpoint->closed || endpoint->in_step || !wl_packet_quiescent(endpoint->port))
+  if (endpoint->session && (endpoint->session->close_pending || endpoint->session->open_pending)) return 0;
+  if (!endpoint->closed || endpoint->in_step || endpoint->flight != NONE || !wl_packet_quiescent(endpoint->port))
     return 0;
   for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)
     if (endpoint->calls[i].state != CALL_FREE) return 0;

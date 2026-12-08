@@ -43,7 +43,7 @@ owner 步进时调用初始化中传入的 `tx_write(self, bytes, length)`：
 
 ### 流接收必须保留 consumed 之外的尾部
 
-在节点中选择 `framing = cobs_crc16` 或 `framing = length16` 后，用以下入口喂入字节流：
+在节点中选择 `cobs_crc16`、`length16` 或 `length16_crc16` 分帧后，用以下入口喂入字节流：
 
 ```c
 size_t consumed = 0;
@@ -60,7 +60,7 @@ wl_err_t error = wl_node_rx_feed(&sensor.node, bytes, length, &consumed);
 
 ## 二、绑定异步驱动与物理租约
 
-应用先准备驱动，再调用生成的 `<node>_bind`。绑定期间，节点通过 `attach` 向驱动提供已初始化的端口、流和收发上限。动态处理器节点在绑定时追加回调表与用户指针。下段来自 [裸机回环](../examples/bare_metal_loopback.c)。
+应用先准备驱动，再调用生成的 `<node>_bind`。绑定期间，节点通过 `attach` 向驱动提供已初始化的端口、流和收发上限。驱动可用 `info->rx_routes` 配置硬件接收过滤器：表按 `route_id` 升序排列，同一 ID 的帧种类合并为 `kind_mask`（第 N 位对应 kind N）。`rx_route_count == 0` 时没有可用表，旧生成代码仍可绑定。动态处理器节点在绑定时追加回调表与用户指针。下段来自 [裸机回环](../examples/bare_metal_loopback.c)。
 
 <!-- [docs:loopback_setup] -->
 ```c

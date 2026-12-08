@@ -14,7 +14,7 @@ struct Peer {
   wl_transport_t *transport{};
   wl_endpoint_session_t session{};
   wl_session_close_reason_t reason{};
-  explicit Peer(const wl_udp_config_t &config, bool cobs = false, uint8_t role = WL_SESSION_NONE) {
+  explicit Peer(const wl_udp_config_t &config, uint8_t role = WL_SESSION_NONE) {
     assert(wl_udp_open(&udp, &config, nullptr) == WL_OK && wl_udp_local_port(udp));
     transport = wl_udp_transport(udp);
     wl_node_layout_t layout{};
@@ -35,12 +35,19 @@ struct Peer {
       wl_packet_stream_cobs_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
       WL_NODE_COBS_CRC16
     };
-    if (cobs) {
+    static const wl_node_stream_ops_t length_crc_ops{
+      wl_packet_stream_length16_crc16_init, wl_packet_stream_length16_crc16_submit,
+      wl_packet_stream_length16_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
+      WL_NODE_LENGTH16_CRC16
+    };
+    if (config.decode) {
+      const bool cobs = config.decode == wl_packet_cobs_crc16_decode;
+      const auto bound = cobs ? wl_packet_stream_cobs_crc16_bound : wl_packet_stream_length16_crc16_bound;
       layout.stream = &stream;
-      layout.stream_ops = &cobs_ops;
+      layout.stream_ops = cobs ? &cobs_ops : &length_crc_ops;
       layout.stream_tx_wire = {tx_wire, sizeof(tx_wire)};
-      const auto rx_bound = wl_packet_stream_cobs_crc16_bound(layout.rx_frame_max);
-      const auto tx_bound = wl_packet_stream_cobs_crc16_bound(layout.tx_frame_max);
+      const auto rx_bound = bound(layout.rx_frame_max);
+      const auto tx_bound = bound(layout.tx_frame_max);
       assert(rx_bound <= sizeof(rx[0]) && tx_bound <= sizeof(tx_wire));
       layout.rx_wire_max = static_cast<uint16_t>(rx_bound);
       layout.tx_wire_max = static_cast<uint16_t>(tx_bound);
@@ -160,12 +167,11 @@ static void peer_selection(wl_udp_config_t config) {
 
 static void session_peers(wl_udp_config_t config, bool graceful, bool pin) {
   config.learn_peer = true;
-  const bool cobs = config.decode != nullptr;
-  Peer server(config, cobs, WL_SESSION_SERVER);
+  Peer server(config, WL_SESSION_SERVER);
   config.learn_peer = false;
   config.peer_address = config.bind_address;
   config.peer_port = wl_udp_local_port(server.udp);
-  Peer a(config, cobs, WL_SESSION_CLIENT), b(config, cobs, WL_SESSION_CLIENT);
+  Peer a(config, WL_SESSION_CLIENT), b(config, WL_SESSION_CLIENT);
   assert(wl_udp_local_port(a.udp) != wl_udp_local_port(b.udp));
   auto handshake = [&](Peer &client, uint32_t now) {
     assert(wl_node_step(&client.node, now) == WL_OK);
@@ -280,9 +286,11 @@ int main() {
   assert(wl_packet_tx_take(a, &token) & WL_PACKET_DRAINED);
   service_until(bb, [&] { return bb.stats().rejected == 1; });
 
+  config.decode = wl_packet_length16_crc16_decode;
+  session_peers(config, true, false);
   config.decode = wl_packet_cobs_crc16_decode;
   session_peers(config, true, false);
-  Peer ab(config, true), ba(config, true);
+  Peer ab(config), ba(config);
   ab.connect(ba); ba.connect(ab);
   a = &ab.node.port; b = &ba.node.port;
   assert(wl_packet_tx_submit(a, message, sizeof(message), &token) == WL_OK);

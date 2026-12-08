@@ -334,12 +334,17 @@ void wl_udp::reject_session(const ::asio::ip::udp::endpoint &source, uint32_t id
     if (wl_cobs_encode(native, sizeof(native), wire, sizeof(wire) - 1, &n) != WL_OK) return;
     wire[n++] = 0;
     data = wire;
-  } else if (framing == WL_NODE_LENGTH16) {
+  } else if (framing == WL_NODE_LENGTH16 || framing == WL_NODE_LENGTH16_CRC16) {
     wire[0] = size;
     wire[1] = 0;
     std::memcpy(wire + 2, native, size);
     data = wire;
     n += 2;
+    if (framing == WL_NODE_LENGTH16_CRC16) {
+      const uint16_t crc = wl_crc16_ccitt_false(wire, n);
+      wire[n++] = static_cast<uint8_t>(crc >> 8);
+      wire[n++] = static_cast<uint8_t>(crc);
+    }
   }
   std::error_code error;
   if (n <= maximum_tx_datagram_size && socket.send_to(::asio::buffer(data, n), source, 0, error) == n)

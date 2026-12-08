@@ -52,6 +52,9 @@ ZTEST(byte_fifo, test_partial_commit_and_held_read_protect_published_bytes) {
 ZTEST_SUITE(byte_fifo, NULL, NULL, NULL, NULL, NULL);
 
 void wl_test_packet_stream(int);
+void wl_test_length_crc_block(void);
+ZTEST(static_stream, test_length16_crc16_vectors) { wl_test_packet_stream(2); }
+ZTEST(static_stream, test_length16_crc16_blocks) { wl_test_length_crc_block(); }
 ZTEST(static_stream, test_cobs_crc16_vectors) { wl_test_packet_stream(1); }
 ZTEST(static_stream, test_length16_none_vectors) { wl_test_packet_stream(0); }
 void wl_test_stream_rx_limit(int);

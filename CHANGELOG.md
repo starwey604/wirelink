@@ -1,5 +1,13 @@
 # Release notes
 
+- Add `length16_crc16` framing for streams and padded DMA/SPI blocks. Generated
+  nodes provide sorted RX route/kind filters to transports at attach time.
+- Ordinary TX messages can use 1, 2 or 4 slots, replace the oldest unsent
+  message, and yield to queued RPCs. The defaults remain one slot, backpressure
+  and FIFO. WLC and CMake can constrain post-header payload size and route IDs
+  at generation time. Rebuild consumers against the extended structs; existing
+  generated C remains on codegen contract 1 and needs no regeneration.
+
 - Session-enabled C++ clients wait for a negotiated lease in `Session::connect`
   and attempt a graceful disconnect on close. Set `connect_timeout_ms` to bound
   the handshake, or pass `TransportOptions` to attach a non-UDP transport.

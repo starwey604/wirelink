@@ -181,12 +181,17 @@ target_link_libraries(wirelink_stream_cobs_crc16 PUBLIC wirelink_packet_stream w
   PRIVATE wirelink_framing_primitives)
 add_library(wirelink_stream_length16_none src/length16_none_stream.c)
 target_link_libraries(wirelink_stream_length16_none PUBLIC wirelink_packet_stream wirelink_wire)
-foreach(target wirelink_packet_stream wirelink_stream_cobs_crc16 wirelink_stream_length16_none)
+add_library(wirelink_stream_length16_crc16 src/length16_crc16_stream.c)
+target_link_libraries(wirelink_stream_length16_crc16 PUBLIC wirelink_packet_stream wirelink_wire
+  PRIVATE wirelink_framing_primitives)
+foreach(target wirelink_packet_stream wirelink_stream_cobs_crc16
+    wirelink_stream_length16_none wirelink_stream_length16_crc16)
   wl_warnings(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endforeach()
 if(_wl_build_tests)
   add_executable(packet_stream_test tests/core/packet_stream.c)
-  target_link_libraries(packet_stream_test PRIVATE wirelink_stream_cobs_crc16 wirelink_stream_length16_none wirelink_framing_primitives)
+  target_link_libraries(packet_stream_test PRIVATE wirelink_stream_cobs_crc16
+    wirelink_stream_length16_none wirelink_stream_length16_crc16 wirelink_framing_primitives)
   wl_warnings(packet_stream_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME packet_stream COMMAND packet_stream_test)
 endif()
@@ -224,7 +229,7 @@ if(_wl_build_udp)
   if(_wl_build_tests)
     add_executable(endpoint_packet_udp_test tests/core/packet_udp.cpp)
     wl_warnings(endpoint_packet_udp_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
-    target_link_libraries(endpoint_packet_udp_test PRIVATE wirelink_udp wirelink_stream_cobs_crc16)
+    target_link_libraries(endpoint_packet_udp_test PRIVATE wirelink_udp wirelink_stream_cobs_crc16 wirelink_stream_length16_crc16)
     add_test(NAME endpoint_packet_udp COMMAND endpoint_packet_udp_test)
     set_tests_properties(endpoint_packet_udp PROPERTIES TIMEOUT 10)
   endif()
@@ -274,7 +279,7 @@ target_link_libraries(wirelink_wire INTERFACE wirelink_types)
 target_link_libraries(wirelink_endpoint PUBLIC wirelink_types)
 foreach(_target wirelink_types wirelink_packet_port wirelink_wire
     wirelink_packet_loopback wirelink_endpoint wirelink_packet_stream wirelink_stream_cobs_crc16
-    wirelink_stream_length16_none wirelink_byte_fifo wirelink_byte_fifo_cobs
+    wirelink_stream_length16_none wirelink_stream_length16_crc16 wirelink_byte_fifo wirelink_byte_fifo_cobs
     wirelink_framing_primitives)
   string(REGEX REPLACE "^wirelink_" "" _name ${_target})
   add_library(Wirelink::${_name} ALIAS ${_target})
@@ -300,7 +305,10 @@ if(_wl_build_tests AND _wl_wlc)
   wirelink_wlc_generate(TARGET instrument_fixture_codec SCHEMA tests/fixtures/static_endpoint/instrument.wl)
   wl_warnings(instrument_fixture_codec PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_executable(generated_node_test tests/core/generated_node_test.c tests/core/generated_loopback.c
-    tests/core/generated_instrument.c)
+    tests/core/generated_instrument.c tests/core/generated_transport.c)
+  wirelink_target_schema(generated_node_test tests/fixtures/static_endpoint/probe.wl
+    FRAMING length16_crc16 TX_MSG_SLOTS 2 MSG_POLICY overwrite TX_PRIORITY rpc_first
+    MAX_PAYLOAD 64 MAX_ROUTE_ID 42 RX_UNIT_ALIGN 32)
   wl_warnings(generated_node_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_libraries(generated_node_test PRIVATE endpoint_usb_fixture_codec instrument_fixture_codec wirelink_packet_loopback)
   add_test(NAME generated_node COMMAND generated_node_test)
@@ -376,7 +384,7 @@ if(WIRELINK_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
   set(_endpoint_targets wirelink wirelink_types wirelink_packet_port wirelink_wire wirelink_endpoint
-    wirelink_packet_stream wirelink_stream_cobs_crc16 wirelink_stream_length16_none
+    wirelink_packet_stream wirelink_stream_cobs_crc16 wirelink_stream_length16_none wirelink_stream_length16_crc16
     wirelink_byte_fifo wirelink_byte_fifo_cobs wirelink_packet_loopback
     wirelink_framing_primitives)
   foreach(target IN LISTS _endpoint_targets)

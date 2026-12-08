@@ -345,7 +345,9 @@ static void test_generated_failures(void) {
 
 void test_loopback(void);
 void test_instrument(void);
+void test_generated_transport(void);
 int main(void) {
+  test_generated_transport();
   test_loopback();
   test_instrument();
   test_four_calls_both_directions();

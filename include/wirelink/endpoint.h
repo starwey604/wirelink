@@ -13,9 +13,16 @@ extern "C" {
 #define WL_ENDPOINT_CALLS 4U
 #define WL_ENDPOINT_REPLIES 3U
 #define WL_ENDPOINT_TX_COUNT 8U
+#define WL_ENDPOINT_MSG_SLOTS_MAX 4U
+#define WL_ENDPOINT_TX_SLOTS_MAX (WL_ENDPOINT_CALLS + WL_ENDPOINT_REPLIES + WL_ENDPOINT_MSG_SLOTS_MAX)
+#define WL_ENDPOINT_TX_QUEUE_CAP 16U
+#define WL_ENDPOINT_TX_QUEUE_MASK (WL_ENDPOINT_TX_QUEUE_CAP - 1U)
 #define WL_ENDPOINT_TX_MASK (WL_ENDPOINT_TX_COUNT - 1U)
 #define WL_ENDPOINT_CALLS_MASK (WL_ENDPOINT_CALLS - 1U)
 #define WL_ENDPOINT_BUDGET 16U
+
+enum { WL_TX_PRIORITY_FIFO = 0U, WL_TX_PRIORITY_RPC_FIRST = 1U };
+enum { WL_MSG_POLICY_BLOCK = 0U, WL_MSG_POLICY_OVERWRITE = 1U };
 
 enum { WL_SESSION_NONE, WL_SESSION_CLIENT, WL_SESSION_SERVER };
 enum { WL_SESSION_IDLE, WL_SESSION_CONNECTING, WL_SESSION_ACTIVE, WL_SESSION_CLOSING };
@@ -123,6 +130,7 @@ typedef struct {
   uint16_t request_stride;
   uint16_t reply_stride;
   uint16_t message_capacity;
+  uint8_t message_slots; /* 0 selects one slot if message storage is present. */
 } wl_endpoint_storage_t;
 
 static inline wl_endpoint_storage_t wl_endpoint_storage_uniform(uint8_t *base,
@@ -134,6 +142,7 @@ static inline wl_endpoint_storage_t wl_endpoint_storage_uniform(uint8_t *base,
       stride,
       stride,
       stride,
+      (uint8_t)(base != NULL),
   };
   return storage;
 }
@@ -146,6 +155,8 @@ typedef struct {
   void *user;
   wl_endpoint_session_t *session;
   wl_endpoint_session_config_t session_config;
+  uint8_t tx_priority;
+  uint8_t msg_policy;
 } wl_endpoint_config_t;
 
 /* Single owner, including all public operations and callbacks. I/O publishes
@@ -159,12 +170,16 @@ struct wl_endpoint {
   void *user;
   wl_endpoint_session_t *session;
   wl_endpoint_call_t calls[WL_ENDPOINT_CALLS];
-  wl_endpoint_tx_t tx[WL_ENDPOINT_TX_COUNT];
+  wl_endpoint_tx_t tx[WL_ENDPOINT_TX_SLOTS_MAX];
   wl_packet_borrow_t rx;
   wl_packet_token_t flight_token;
   uint32_t operation;
   uint8_t flight;
-  uint8_t tx_queue[WL_ENDPOINT_TX_COUNT];
+  uint8_t tx_queue[WL_ENDPOINT_TX_QUEUE_CAP];
+  uint8_t msg_slots;
+  uint8_t msg_claim_slot;
+  uint8_t tx_priority;
+  uint8_t msg_policy;
   uint8_t tx_head;
   uint8_t tx_count;
   uint8_t call_cursor;

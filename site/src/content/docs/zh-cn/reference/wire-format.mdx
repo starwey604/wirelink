@@ -59,3 +59,4 @@ RPC 与会话控制元数据全部采用固定 **32 位小端整数**（通过 `
 
 - **`cobs_crc16`（串口 / 字节流）**: `COBS_Encode( Canonical Frame || CRC16_BE ) || 0x00`。采用 CRC-16/CCITT-FALSE（初值 `0xFFFF`，多项式 `0x1021`，2 字节大端）。最大 2052 B 规范帧经过 COBS+CRC16 后不超过 2064 字节。
 - **`length16`（干净块总线）**: `len (uint16 LE) || Canonical Frame`。`len` 必须满足 `4 .. 2052`，无额外 CRC 开销，封装上界为 `size + 2`。
+- **`length16_crc16`（字节流或 SPI/DMA 块）**：`len (uint16 LE) || Canonical Frame || CRC16 (uint16 BE)`。CRC-16/CCITT-FALSE 覆盖长度和规范帧，线上共 `len + 4` 字节。按块解码时忽略 CRC 后的填充，零长度前缀表示空闲；连续字节流不允许填充或空闲前缀。

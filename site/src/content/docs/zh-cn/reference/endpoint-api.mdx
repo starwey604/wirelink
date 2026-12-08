@@ -64,7 +64,7 @@ node device { lease_ms = 300; serve Read; }
 | **`wl_node_quiescent(&self->node)`** | 检查驱动是否已停稳且所有在途调用与物理租约均已排空（返回非零后方可销毁或复用存储）。 |
 | **`wl_node_cancel(&self->node, handle)`** | 根据 `_ex` 返回的 `handle` 标记取消在途 RPC。不重入回调，在下一次 `wl_node_step` 派发 `WL_RPC_CANCELLED`。 |
 | **`wl_node_rx_packet(&self->node, data, len)`** | **用于 `framing = native`**：将收到的完整一帧数据包复制进节点双 RX 槽之一。 |
-| **`wl_node_rx_feed(&self->node, data, len, &consumed)`** | **用于 `cobs_crc16` / `length16`**：喂入连续字节流；根据 `consumed` 移走已消费前缀、保留未消费尾部。 |
+| **`wl_node_rx_feed(&self->node, data, len, &consumed)`** | **用于 `cobs_crc16` / `length16` / `length16_crc16`**：喂入连续字节流；根据 `consumed` 移走已消费前缀、保留未消费尾部。 |
 | **`wl_node_tx_ready(&self->node)`** | 同步 `tx_write` 返回 `WOULD_BLOCK` / `BUSY` 后，外设恢复可写时调用，通知下一次 `wl_node_step` 重试发送。 |
 
 ---
@@ -87,6 +87,6 @@ C11 与 C++ 应用均链接 `Wirelink::udp`。
 
 | 类别 | 宏 / 说明 | 数值或计算规则 |
 | :--- | :--- | :--- |
-| **固定槽位容量** | 并发出站 RPC / 待发回复 / 单向消息 / TX 队列 / 单次步进预算 | 4 路并发调用 / 3 个待发回复 / 1 个单向消息槽 / 8 项 TX 队列 / 16 事件预算（未声明的角色不分配对应字节池） |
+| **固定槽位容量** | 并发出站 RPC / 待发回复 / 单向消息 / TX 队列 / 单次步进预算 | 4 路并发调用 / 3 个待发回复 / 1（可配 2/4）个单向消息槽 / 16 项 TX 队列（最多 11 个发送槽） / 16 事件预算（未声明的角色不分配对应字节池） |
 | **规范帧上限宏** | `<N>_REQUEST_FRAME_MAX`、`<N>_REPLY_FRAME_MAX`、`<N>_MESSAGE_FRAME_MAX`、`<N>_RX_FRAME_MAX`、`<N>_TX_FRAME_MAX` | 编译期精确计算的各方向最大规范帧字节数（含 4B 帧头 + RPC 子头 + 最大消息体）。收发规范帧上限至少为 4 字节，未使用的池容量为 `0`。 |
-| **物理线缆帧上限宏** | `<N>_RX_WIRE_MAX`、`<N>_TX_WIRE_MAX` | 计入 `cobs_crc16` 或 `length16` 封装开销后的物理线缆最大字节数。内嵌 RX 槽单位长度为 `<N>_RX_WIRE_MAX + 1`。 |
+| **物理线缆帧上限宏** | `<N>_RX_WIRE_MAX`、`<N>_TX_WIRE_MAX` | 计入所选分帧开销后的物理帧上限。内嵌 RX 槽在 `<N>_RX_WIRE_MAX + 1` 的基础上按 `rx_unit_align` 向上取整。 |

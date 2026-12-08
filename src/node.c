@@ -30,7 +30,8 @@ static void report_error(void *user, uint16_t id, wl_err_t error) {
 
 static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
                           wl_transport_t *transport, wl_node_sync_tx_fn sync_tx) {
-  if (!node || !layout || (layout->stream != NULL) != (layout->stream_ops != NULL))
+  if (!node || !layout || (layout->rx_route_count && !layout->rx_routes) ||
+      (layout->stream != NULL) != (layout->stream_ops != NULL))
     return WL_ERR_INVALID_ARG;
   const wl_transport_ops_t *ops = transport ? transport->ops : NULL;
   if ((transport && (!ops || !ops->attach)) ||
@@ -90,7 +91,8 @@ static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
     wl_endpoint_config_t config = {
       .port = &node->port, .storage = layout->storage, .route = layout->route,
       .on_error = report_error, .user = node,
-      .session = layout->session, .session_config = layout->session_config
+      .session = layout->session, .session_config = layout->session_config,
+      .tx_priority = layout->tx_priority, .msg_policy = layout->msg_policy
     };
     error = wl_endpoint_init(&node->core, &config);
   }
@@ -98,7 +100,8 @@ static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
     const wl_transport_attach_t info = {
       &node->port, node->stream, layout->rx_wire_max, layout->tx_wire_max,
       stream ? stream->framing : WL_NODE_NATIVE,
-      layout->session ? layout->session_config.role : WL_SESSION_NONE
+      layout->session ? layout->session_config.role : WL_SESSION_NONE,
+      layout->rx_routes, layout->rx_route_count
     };
     error = ops->attach(transport, &info);
     if (error != WL_OK) {

@@ -2,7 +2,7 @@
 
 [返回文档总览](README.md) · [传输层移植指南](porting-adapters.md) · 头文件对照：[`wire.h`](../include/wirelink/wire.h) · [`codec.h`](../include/wirelink/codec.h)
 
-Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包边界直接解析；字节流传输（UART/串行总线）只需在规范帧外侧包裹一层轻量化连接器（`COBS+CRC16` 或 `Length16`），内层帧头与 Payload 格式完全不变。
+Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包边界直接解析；字节流传输（UART/串行总线）只需在规范帧外侧包裹一层轻量化连接器（`COBS+CRC16`、`Length16` 或 `Length16+CRC16`），内层帧头与 Payload 格式完全不变。
 
 ---
 
@@ -127,7 +127,7 @@ tag = varint( (field_number << 3) | wire_type )
 
 ## 四、流式连接器外层分帧
 
-针对无天然包边界的流式物理链路（如 UART / RS-485 / SPI 字节流），在 [`packet_stream.h`](../include/wirelink/packet_stream.h) 中提供两种独立连接器，**所有校验与分帧与内层 `wl_endpoint_t` 完全正交**：
+针对无天然包边界的流式物理链路（如 UART / RS-485 / SPI 字节流），在 [`packet_stream.h`](../include/wirelink/packet_stream.h) 中提供三种独立连接器，**所有校验与分帧与内层 `wl_endpoint_t` 完全正交**：
 
 ### 1. `framing = cobs_crc16`（COBS + CRC-16/CCITT-FALSE，UART 推荐）
 
@@ -154,3 +154,14 @@ tag = varint( (field_number << 3) | wire_type )
 - 前导 2 字节小端无符号长度 `len`（合法范围 `4 <= len <= maximum_rx_frame_size <= 2052`）。
 - 无校验开销；若发生丢字节需由物理总线帧同步机制重启流连接器。
 - **缓冲区上界**：`wl_packet_stream_length16_none_bound(size) = size + 2`。
+
+### 3. `framing = length16_crc16`（带长度校验的字节流及定长块）
+
+```text
+len (uint16 LE) || Canonical Frame (len bytes) || CRC16 (uint16 BE)
+```
+
+`len` 包含 4 字节规范帧头，取值 4..2052。CRC-16/CCITT-FALSE 从长度低字节开始，覆盖两个长度字节和整个规范帧；线上长度为 `len + 4`，最多 2056 字节。
+
+- **字节流**：帧间无填充。CRC 错误返回 `WL_ERR_CRC`，接着处理下一帧；非法的非零长度会跳过其声明的帧体和两字节 CRC。长度为零是坏帧，仅消耗两字节前缀。长度前缀损坏时仍需依靠外部边界重新同步。
+- **SPI 片选 / DMA 块或数据报**：每块最多一帧。驱动用 `wl_packet_length16_crc16_decode(data, length, &canonical)` 原地移除前缀，只交付前 `canonical` 字节；CRC 后的填充不参与校验。零长度前缀表示空闲槽，返回 `WL_ERR_NO_DATA`；截断或校验失败时不交付数据。

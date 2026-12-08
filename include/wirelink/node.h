@@ -84,6 +84,10 @@ typedef struct {
   uint16_t rx_unit_size; /* Physical slot stride; 0 selects rx_wire_max + 1. */
   wl_endpoint_session_t *session; /* Optional storage; keep alive until node quiescence. */
   wl_endpoint_session_config_t session_config;
+  const wl_rx_route_t *rx_routes;
+  uint16_t rx_route_count;
+  uint8_t tx_priority;
+  uint8_t msg_policy;
 } wl_node_layout_t;
 
 wl_err_t wl_node_bind_transport(wl_node_t *node, const wl_node_layout_t *layout,

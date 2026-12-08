@@ -41,6 +41,7 @@ struct fixture {
   completion_t completions[8];
   int callback_action;
   unsigned message_start;
+  int send_during_submit;
 };
 
 static wl_err_t send_msg(wl_endpoint_t *endpoint, uint16_t id, uint32_t value) {
@@ -119,6 +120,10 @@ static wl_packet_submit_t sink(void *user, const uint8_t *data, size_t length,
                                wl_packet_token_t token) {
   fixture_t *f = user;
   ++f->attempts;
+  if (f->send_during_submit) {
+    f->send_during_submit = 0;
+    CHECK(send_msg(&f->endpoint, 100, 8) == WL_ERR_WOULD_BLOCK);
+  }
   if (f->sink_result == WL_PACKET_BUSY || f->sink_result == WL_PACKET_FAILED)
     return f->sink_result;
   CHECK(f->submitted < 32U && length <= 64U);
@@ -399,6 +404,55 @@ static void test_errors_close_and_wrap(void) {
   run(&f, 0U);
 }
 
+static void test_message_slots(void) {
+  for (uint8_t slots = 1; slots <= WL_ENDPOINT_MSG_SLOTS_MAX; slots *= 2U) {
+    for (uint8_t policy = WL_MSG_POLICY_BLOCK; policy <= WL_MSG_POLICY_OVERWRITE; ++policy) {
+      fixture_t f = {.sink_result = WL_PACKET_STARTED};
+      init(&f, 950U);
+      uint8_t pool[WL_ENDPOINT_MSG_SLOTS_MAX][8];
+      wl_endpoint_config_t config = {.port = &f.port, .msg_policy = policy,
+          .storage = {.message = pool[0], .message_capacity = sizeof(pool[0]), .message_slots = slots}};
+      CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+      CHECK(wl_endpoint_msg_commit(&f.endpoint, 8) == WL_ERR_WOULD_BLOCK);
+      f.send_during_submit = slots == 1;
+      CHECK(send_msg(&f.endpoint, 100, 1) == WL_OK);
+      run(&f, 0);
+      CHECK(f.submitted == 1 && f.leased_length == 8);
+      for (unsigned i = 1; i < slots; ++i) CHECK(send_msg(&f.endpoint, 100, i + 1U) == WL_OK);
+      int overwrite = policy == WL_MSG_POLICY_OVERWRITE && slots > 1;
+      CHECK(send_msg(&f.endpoint, 100, 9) == (overwrite ? WL_OK : WL_ERR_WOULD_BLOCK));
+      CHECK(!memcmp(f.leased, f.frames[0], f.leased_length));
+      CHECK(wl_packet_tx_publish(&f.port, f.token, WL_PACKET_DRAINED) == WL_OK);
+      f.sink_result = WL_PACKET_SENT;
+      run(&f, 0);
+      CHECK(f.submitted == slots);
+      for (unsigned i = 1; i < slots; ++i) {
+        uint32_t value;
+        memcpy(&value, f.frames[i] + 4, sizeof(value));
+        CHECK(value == (overwrite ? (i + 1U == slots ? 9U : i + 2U) : i + 1U));
+      }
+    }
+  }
+}
+
+static void test_rpc_first(void) {
+  fixture_t f = {.sink_result = WL_PACKET_BUSY};
+  init(&f, 951U);
+  wl_endpoint_config_t config = {.port = &f.port, .storage = f.endpoint.storage,
+      .route = route, .tx_priority = WL_TX_PRIORITY_RPC_FIRST};
+  CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+  CHECK(send_msg(&f.endpoint, 102, 1) == WL_OK);
+  CHECK(start(&f, 0, 1, 0, 100) == WL_OK);
+  inject(&f, 100, 952, 1, 0, 1);
+  run(&f, 0);
+  CHECK(f.handled == 1 && f.submitted == 0);
+  f.sink_result = WL_PACKET_SENT;
+  wl_packet_activity(&f.port);
+  run(&f, 0);
+  CHECK(f.submitted == 3 && f.frames[0][1] == WL_WIRE_RPC_REQ &&
+        f.frames[1][1] == WL_WIRE_RPC_RESP && f.frames[2][1] == WL_WIRE_MSG);
+}
+
 static void test_tx_admission_order(void) {
   fixture_t f = {.sink_result = WL_PACKET_BUSY};
   init(&f, 901U);
@@ -607,6 +661,22 @@ static void test_optional_storage(void) {
         .message_capacity = mask & 4U ? 64U : 0U,
     }};
     CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
+    if (mask == 0U) {
+      wl_endpoint_config_t invalid = config;
+      invalid.storage.message_slots = 1U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.storage = wl_endpoint_storage_uniform(&f.tx[0][0], 64U);
+      invalid.storage.message_slots = WL_ENDPOINT_MSG_SLOTS_MAX + 1U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.storage = wl_endpoint_storage_uniform(NULL, 0U);
+      invalid.tx_priority = WL_TX_PRIORITY_RPC_FIRST + 1U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.tx_priority = WL_TX_PRIORITY_FIFO;
+      invalid.msg_policy = WL_MSG_POLICY_OVERWRITE + 1U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.msg_policy = WL_MSG_POLICY_BLOCK;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_OK);
+    }
     uint8_t slot, *data;
     CHECK(wl_endpoint_call_claim(&f.endpoint, &slot, &data, NULL) ==
         (mask & 1U ? WL_OK : WL_ERR_NOT_SUPPORTED));
@@ -818,6 +888,8 @@ ZTEST(static_endpoint, calls) { test_calls(); }
 ZTEST(static_endpoint, physical_lease_and_callbacks) { test_physical_lease_and_callbacks(); }
 ZTEST(static_endpoint, reply_backpressure) { test_reply_backpressure(); }
 ZTEST(static_endpoint, errors_close_and_wrap) { test_errors_close_and_wrap(); }
+ZTEST(static_endpoint, message_slots) { test_message_slots(); }
+ZTEST(static_endpoint, rpc_first) { test_rpc_first(); }
 ZTEST(static_endpoint, tx_admission_order) { test_tx_admission_order(); }
 ZTEST(static_endpoint, budget_deadline_and_response_boundary) { test_budget_deadline_and_response_boundary(); }
 ZTEST(static_endpoint, simultaneous_deadlines) { test_simultaneous_deadlines(); }
@@ -835,6 +907,8 @@ int main(void) {
   test_simultaneous_deadlines();
   test_budget_deadline_and_response_boundary();
   test_tx_admission_order();
+  test_message_slots();
+  test_rpc_first();
   test_calls();
   test_physical_lease_and_callbacks();
   test_reply_backpressure();

@@ -7,7 +7,13 @@
 extern "C" {
 #endif
 
-enum { WL_NODE_NATIVE, WL_NODE_COBS_CRC16, WL_NODE_LENGTH16 };
+enum { WL_NODE_NATIVE, WL_NODE_COBS_CRC16, WL_NODE_LENGTH16, WL_NODE_LENGTH16_CRC16 };
+
+typedef struct {
+  uint16_t route_id;
+  uint8_t kind_mask; /* Bitmask of (1U << WL_WIRE_*). */
+  uint8_t reserved;
+} wl_rx_route_t;
 
 typedef struct wl_transport wl_transport_t;
 
@@ -19,11 +25,13 @@ typedef struct {
 
 typedef struct {
   wl_packet_port_t *port;
-  wl_packet_stream_t *stream; /* Non-NULL only for stream-framed nodes (COBS/length16). */
+  wl_packet_stream_t *stream; /* Non-NULL only for stream-framed nodes. */
   size_t rx_wire_max;
   size_t tx_wire_max;
   uint8_t framing;
   uint8_t session_role; /* WL_SESSION_NONE, CLIENT or SERVER. */
+  const wl_rx_route_t *rx_routes; /* Sorted receive filters; borrowed for the attachment. */
+  uint16_t rx_route_count;
 } wl_transport_attach_t;
 
 typedef struct {

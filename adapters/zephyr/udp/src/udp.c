@@ -153,6 +153,13 @@ static wl_err_t transport_attach(wl_transport_t *transport, const wl_transport_a
   wl_zephyr_udp_t *adapter = (wl_zephyr_udp_t *)transport;
   wl_zephyr_udp_config_t config = adapter->config;
   if (info->framing == WL_NODE_LENGTH16) return WL_ERR_INVALID_ARG;
+  if (info->framing == WL_NODE_LENGTH16_CRC16 && !config.decode) {
+#ifdef CONFIG_WIRELINK_STREAM_LENGTH16_CRC16
+    config.decode = wl_packet_length16_crc16_decode;
+#else
+    return WL_ERR_INVALID_ARG;
+#endif
+  }
   if (info->framing == WL_NODE_COBS_CRC16 && !config.decode) {
 #ifdef CONFIG_WIRELINK_STREAM_COBS_CRC16
     config.decode = wl_packet_cobs_crc16_decode;

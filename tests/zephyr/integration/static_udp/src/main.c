@@ -18,6 +18,10 @@ static const wl_node_stream_ops_t cobs_ops = {
     wl_packet_stream_cobs_crc16_init, wl_packet_stream_cobs_crc16_submit,
     wl_packet_stream_cobs_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
     WL_NODE_COBS_CRC16};
+static const wl_node_stream_ops_t length_crc_ops = {
+    wl_packet_stream_length16_crc16_init, wl_packet_stream_length16_crc16_submit,
+    wl_packet_stream_length16_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
+    WL_NODE_LENGTH16_CRC16};
 static int sender, foreign;
 static struct net_sockaddr_in destination;
 static struct net_sockaddr_in address(uint16_t p) {
@@ -43,7 +47,7 @@ static uint32_t now(void *user) {
   return k_uptime_get_32();
 }
 static uint32_t instance;
-static void setup(bool cobs) {
+static void setup(const wl_node_stream_ops_t *ops) {
   memset(&adapter, 0, sizeof(adapter));
   sender = socket_open();
   foreign = socket_open();
@@ -53,11 +57,12 @@ static void setup(bool cobs) {
                                    .clock = {now, NULL}};
   wl_node_layout_t layout = {.instance = ++instance, .rx_storage = rx[0], .rx_storage_size = sizeof(rx),
       .rx_frame_max = 64U, .rx_wire_max = 64U, .tx_frame_max = 64U, .tx_wire_max = 64U, .has_tx = 1U};
-  if (cobs) {
+  if (ops) {
     layout.stream = &stream;
-    layout.stream_ops = &cobs_ops;
+    layout.stream_ops = ops;
     layout.stream_tx_wire = (wl_span_t){tx_wire, sizeof(tx_wire)};
-    layout.rx_wire_max = layout.tx_wire_max = wl_packet_stream_cobs_crc16_bound(64U);
+    layout.rx_wire_max = layout.tx_wire_max = ops == &cobs_ops
+        ? wl_packet_stream_cobs_crc16_bound(64U) : wl_packet_stream_length16_crc16_bound(64U);
   }
   zassert_ok(wl_node_bind_transport(&node, &layout, wl_zephyr_udp_transport(&adapter, &config)));
   destination = address(wl_zephyr_udp_local_port(&adapter));
@@ -91,7 +96,7 @@ static void notify_later(void *a, void *b, void *c) {
   wl_zephyr_udp_notify(&adapter);
 }
 ZTEST(static_udp, test_guard_peer_slots_and_latched_wait) {
-  setup(false);
+  setup(NULL);
   const uint8_t packet[] = {0x57, 0, 22, 0, 1, 2, 3};
   send_bytes(foreign, packet, sizeof(packet));
   send_bytes(sender, NULL, 0);
@@ -140,7 +145,7 @@ ZTEST(static_udp, test_guard_peer_slots_and_latched_wait) {
   cleanup();
 }
 ZTEST(static_udp, test_selected_cobs_decode_and_recovery) {
-  setup(true);
+  setup(&cobs_ops);
   uint8_t payload[] = {0, 1, 2, 3};
   uint8_t raw[WL_WIRE_NATIVE_HEADER + sizeof(payload) + 2U];
   uint8_t wire[64];
@@ -163,6 +168,21 @@ ZTEST(static_udp, test_selected_cobs_decode_and_recovery) {
   zassert_ok(wl_packet_rx_borrow(&node.port, &borrow));
   zassert_equal(borrow.length, 8);
   zassert_mem_equal(borrow.data + 4, payload, sizeof(payload));
+  zassert_ok(wl_packet_rx_release(&node.port, &borrow));
+  cleanup();
+}
+ZTEST(static_udp, test_length_crc_block) {
+  setup(&length_crc_ops);
+  uint8_t block[] = {4, 0, WL_WIRE_MAGIC, WL_WIRE_MSG, 22, 0, 0, 0, 0xaa};
+  uint16_t crc = wl_crc16_ccitt_false(block, 6);
+  block[6] = (uint8_t)(crc >> 8U);
+  block[7] = (uint8_t)crc;
+  send_bytes(sender, block, sizeof(block));
+  service_until(1);
+  wl_packet_borrow_t borrow;
+  zassert_ok(wl_packet_rx_borrow(&node.port, &borrow));
+  zassert_equal(borrow.length, 4);
+  zassert_mem_equal(borrow.data, block + 2, 4);
   zassert_ok(wl_packet_rx_release(&node.port, &borrow));
   cleanup();
 }
