@@ -51,6 +51,8 @@ RPC 与会话控制元数据全部采用固定 **32 位小端整数**（通过 `
 
 不支持非规范冗长 Varint；解码器通过 `wl_codec_skip` 安全跳过未知 `field_number`，从而支持增删可选字段的平滑演进。
 
+`repeated T items<N>` 传 0 到 N 个元素：每个元素各带一个字段 Tag，不传总数。与无界 `repeated` 的编码相同；只有接收容量不同。`positional_v1` 不支持这两种字段。
+
 ### Positional-v1（定序紧凑编码）
 
 当非 RPC 单向路由选择 Positional-v1 编码时，线缆上消除全部字段 Tag，仅保留按声明序紧凑排列的数据体与前导 Optional 存在位图（`ceil(optional_count / 8)` 字节）；由于字段默认必选，没有显式 `optional` / `optional packed` 字段时，存在位图开销为 **0 字节**。

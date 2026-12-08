@@ -21,13 +21,22 @@ static bool is_packed_card(uint8_t card) {
          card == WL_CODEC_CARD_REQUIRED_PACKED;
 }
 
+static bool is_repeated_card(uint8_t card) {
+  return card == WL_CODEC_CARD_REPEATED || card == WL_CODEC_CARD_BOUNDED_REPEATED;
+}
+
+static uint16_t inline_data_offset(const wl_codec_field_t *f) {
+  return f->cardinality == WL_CODEC_CARD_BOUNDED_REPEATED
+             ? f->presence_offset : f->count_offset;
+}
+
 static const uint8_t *inline_cdata(const void *field,
                                    const wl_codec_field_t *f) {
-  return (const uint8_t *)field + f->count_offset;
+  return (const uint8_t *)field + inline_data_offset(f);
 }
 
 static uint8_t *inline_data(void *field, const wl_codec_field_t *f) {
-  return (uint8_t *)field + f->count_offset;
+  return (uint8_t *)field + inline_data_offset(f);
 }
 
 WL_HOT_ATTR wl_codec_status_t wl_codec_getv_slow(const uint8_t **cursor,
@@ -258,7 +267,7 @@ static void write_sint_default(void *dst, uint8_t scalar_size, int64_t val) {
 
 static void clear_single_field(uint8_t *base, const wl_codec_field_t *f) {
   void *dst = base + f->offset;
-  if (f->cardinality == WL_CODEC_CARD_REPEATED) {
+  if (is_repeated_card(f->cardinality)) {
     *(size_t *)(base + f->count_offset) = 0U;
     return;
   }
@@ -818,9 +827,14 @@ WL_HOT_ATTR wl_codec_status_t wl_codec_measure(const wl_codec_desc_t *desc,
   size_t total = 0U;
   for (size_t i = 0U; i < desc->field_count; ++i) {
     const wl_codec_field_t *f = &desc->fields[i];
-    if (f->cardinality == WL_CODEC_CARD_REPEATED) {
+    if (is_repeated_card(f->cardinality)) {
       const size_t count = *(const size_t *)(base + f->count_offset);
-      const uint8_t *items = *(const uint8_t *const *)(base + f->offset);
+      const bool bounded = f->cardinality == WL_CODEC_CARD_BOUNDED_REPEATED;
+      if (bounded && count > (size_t)f->capacity_offset) {
+        return WL_CODEC_ERR_INVALID_VALUE;
+      }
+      const uint8_t *items = bounded ? base + f->offset
+                                    : *(const uint8_t *const *)(base + f->offset);
       if (count > 0U && items == NULL) {
         return WL_CODEC_ERR_INVALID_VALUE;
       }
@@ -881,7 +895,7 @@ static bool try_encode_fast(const wl_codec_desc_t *desc, const void *msg,
   size_t rem = out_capacity;
   for (size_t i = 0U; i < desc->field_count; ++i) {
     const wl_codec_field_t *f = &desc->fields[i];
-    if (f->cardinality == WL_CODEC_CARD_REPEATED) {
+    if (is_repeated_card(f->cardinality)) {
       return false;
     }
     if (!is_required_card(f->cardinality) &&
@@ -1037,9 +1051,14 @@ WL_HOT_ATTR wl_codec_status_t wl_codec_encode(const wl_codec_desc_t *desc,
   uint8_t *cursor = out;
   for (size_t i = 0U; i < desc->field_count; ++i) {
     const wl_codec_field_t *f = &desc->fields[i];
-    if (f->cardinality == WL_CODEC_CARD_REPEATED) {
+    if (is_repeated_card(f->cardinality)) {
       const size_t count = *(const size_t *)(base + f->count_offset);
-      const uint8_t *items = *(const uint8_t *const *)(base + f->offset);
+      const bool bounded = f->cardinality == WL_CODEC_CARD_BOUNDED_REPEATED;
+      if (bounded && count > (size_t)f->capacity_offset) {
+        return WL_CODEC_ERR_INVALID_VALUE;
+      }
+      const uint8_t *items = bounded ? base + f->offset
+                                    : *(const uint8_t *const *)(base + f->offset);
       for (size_t elem = 0U; elem < count; ++elem) {
         memcpy(cursor, f->key, f->key_len);
         cursor += f->key_len;
@@ -1066,13 +1085,13 @@ WL_HOT_ATTR wl_codec_status_t wl_codec_encode(const wl_codec_desc_t *desc,
       }
     }
   }
-  *out_length = (size_t)(cursor - out);
+  *out_length = needed;
   return WL_CODEC_OK;
 }
 
 static void copy_decoded(const wl_codec_desc_t *desc, void *out,
                          const void *scratch) {
-  if (desc->struct_size <= 64U || desc->field_count == 0U) {
+  if (desc->field_count == 0U) {
     memcpy(out, scratch, desc->struct_size);
     return;
   }
@@ -1080,9 +1099,12 @@ static void copy_decoded(const wl_codec_desc_t *desc, void *out,
   const uint8_t *src_base = scratch;
   for (size_t i = 0U; i < desc->field_count; ++i) {
     const wl_codec_field_t *f = &desc->fields[i];
-    if (f->cardinality == WL_CODEC_CARD_REPEATED) {
-      *(size_t *)(out_base + f->count_offset) =
-          *(const size_t *)(src_base + f->count_offset);
+    if (is_repeated_card(f->cardinality)) {
+      const size_t count = *(const size_t *)(src_base + f->count_offset);
+      *(size_t *)(out_base + f->count_offset) = count;
+      if (f->cardinality == WL_CODEC_CARD_BOUNDED_REPEATED && count != 0U) {
+        memcpy(out_base + f->offset, src_base + f->offset, count * f->element_stride);
+      }
       continue;
     }
     if (!is_required_card(f->cardinality)) {
@@ -1321,11 +1343,13 @@ static wl_codec_status_t decode_fields(const wl_codec_desc_t *desc,
     if (wire != f->wire_type) {
       return WL_CODEC_ERR_WIRE_TYPE;
     }
-    next = f->cardinality == WL_CODEC_CARD_REPEATED ? f : f + 1;
-    if (f->cardinality == WL_CODEC_CARD_REPEATED) {
+    next = is_repeated_card(f->cardinality) ? f : f + 1;
+    if (is_repeated_card(f->cardinality)) {
       size_t *count = (size_t *)(base + f->count_offset);
-      const size_t capacity = *(const size_t *)(base + f->capacity_offset);
-      uint8_t *storage = *(uint8_t **)(base + f->offset);
+      const bool bounded = f->cardinality == WL_CODEC_CARD_BOUNDED_REPEATED;
+      const size_t capacity = bounded ? (size_t)f->capacity_offset
+                                      : *(const size_t *)(base + f->capacity_offset);
+      uint8_t *storage = bounded ? base + f->offset : *(uint8_t **)(base + f->offset);
       if (storage == NULL && capacity > 0U) {
         return WL_CODEC_ERR_INVALID_VALUE;
       }
@@ -1336,7 +1360,7 @@ static wl_codec_status_t decode_fields(const wl_codec_desc_t *desc,
         return WL_CODEC_ERR_INVALID_VALUE;
       }
       status = decode_value(f, &cursor, end,
-                            storage + (*count) * f->element_stride, false);
+                            storage + (*count) * f->element_stride, local);
       if (status != WL_CODEC_OK) {
         return status;
       }

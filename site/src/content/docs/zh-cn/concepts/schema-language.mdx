@@ -42,7 +42,7 @@ node sensor {
 | `bool` | Varint (`0` 或 `1`) | `bool` | 1 字节布尔值 |
 | `uint8`, `uint16`, `uint32`, `uint64` | LEB128 Varint | `uint8_t .. uint64_t` | 数值越小占用的线缆字节越少（`0 .. 127` 仅占 1 字节） |
 | `int8`, `int16`, `int32`, `int64` | ZigZag + Varint | `int8_t .. int64_t` | 负数（如 `-1`）经 ZigZag 映射后也只需 1 字节 |
-| `enum` | ZigZag + Varint | 对应的 C `enum` 类型 | 解码时自动校验枚举值是否在声明集合内 |
+| `enum` | ZigZag + Varint | 以 `int32_t` 存储的枚举值 | 未声明的枚举值也可解码并原样转发 |
 | `fixed32`, `fixed64` | 固定 4B / 8B 小端 | `uint32_t`, `uint64_t` | 当数值经常很大（$> 2^{28}$）、定长比 Varint 更省时使用 |
 | `float32`, `float64` | 固定 4B / 8B IEEE-754 小端 | `float`, `double` | 标准单精度 / 双精度浮点数 |
 | `string<N>` | 长度 Varint + UTF-8 字节 | `struct { size_t length; char data[N+1]; }` | **有界内联字符串**：解码强制校验 UTF-8，且末尾自动补 `'\0'`（不在线上传输） |
@@ -73,7 +73,10 @@ bool ok_bytes = packet_set_payload(&pkt, raw_adc_bytes, sizeof(raw_adc_bytes));
 | `optional uint32 value @id(1);` | `bool has_value;`<br/>`uint32_t value;` | 允许缺失：`has_value = false`，值初始化为 `0` 或 `[default = ...]` | 按需携带的扩展字段、协议后续升级新增字段 |
 | `packed float32 axes[3] @id(1);` | `float axes[3];` | 必选定长数组；缺失或元素个数不为 3 时解码失败 | 固定长度数组（如三轴传感器数据、RGB、多通道采样） |
 | `optional packed float32 axes[3] @id(1);` | `bool has_axes;`<br/>`float axes[3];` | 可选定长数组；若出现则元素个数必须恰好为 3 | 按需携带的一组定长数组 |
+| `repeated uint16 faults<8> @id(1);` | `size_t faults_count;`<br/>`uint16_t faults[8];` | 允许缺失：`faults_count = 0` | 0 到 8 个故障码；有界数组也可保存枚举和嵌套消息 |
 | `repeated uint32 items @id(1);` | 指针 + `count` 视图 | 无界重复序列，仅用于不含 `node` 的**独立纯编解码器（Codec-only）** | 纯编解码场景下的自定义动态列表 |
+
+在 `repeated string<16> tags<8>` 中，每个标签最多 16 个 UTF-8 字节，每条消息最多 8 个标签；`bytes<M>` 同理。有界数组只用 `schema_v1`：每个元素各带一个 Tag，空数组不占载荷。节点和 RPC 要求元素自身也有界；改动元素数上限会使 `wlc validate --previous` 报告不兼容。
 
 <Aside type="note" title="关于 [default = ...] 默认值的行为">
 给 `optional` 字段加上 `[default = 2500]` 后，当对端没有发送该字段时，解码出的结构体中 `has_temperature` 为 **`false`**，同时 `temperature` 会被预填为默认值 `2500`。这样你既能直接读取含默认回退的值，又能通过 `has_temperature` 判断对端是否显式传输了该字段。

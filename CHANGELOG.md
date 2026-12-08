@@ -1,5 +1,11 @@
 # Release notes
 
+- Schema-v1 supports bounded repeated fields such as `repeated CanFrame frames<16>`.
+  Generated C stores the count and elements inline; each active element uses the
+  existing repeated-field wire encoding. Nodes and host SDKs accept these fields
+  when each element has a finite encoded bound. Existing generated C keeps
+  codegen contract 1; schemas using bounded repeated arrays need the updated codec runtime.
+
 - Add `length16_crc16` framing for streams and padded DMA/SPI blocks. Generated
   nodes provide sorted RX route/kind filters to transports at attach time.
 - Ordinary TX messages can use 1, 2 or 4 slots, replace the oldest unsent

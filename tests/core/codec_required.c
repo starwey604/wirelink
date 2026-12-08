@@ -218,6 +218,36 @@ static void test_repeated(void) {
         output.capacity == 2U);
 }
 
+static void test_inline_repeated(void) {
+  typedef struct { size_t count; uint16_t items[2]; } batch_t;
+  const wl_codec_field_t field = {
+      .number = 1U, .key = {8U}, .key_len = 1U,
+      .kind = WL_CODEC_KIND_UINT32, .scalar_size = sizeof(uint16_t),
+      .cardinality = WL_CODEC_CARD_BOUNDED_REPEATED,
+      .offset = offsetof(batch_t, items), .count_offset = offsetof(batch_t, count),
+      .capacity_offset = 2U, .element_stride = sizeof(uint16_t)};
+  const wl_codec_desc_t desc = {.fields = &field, .field_count = 1U,
+      .min_number = 1U, .max_number = 1U, .struct_size = sizeof(batch_t)};
+  const uint8_t wire[] = {8U, 10U, 8U, 20U, 8U, 30U};
+  batch_t out = {0U, {0U, 99U}}, scratch = {4U, {0U, 0U}};
+  CHECK(wl_codec_decode(&desc, wire, 2U, &out, &scratch) == WL_CODEC_OK);
+  CHECK(out.count == 1U && out.items[0] == 10U && out.items[1] == 99U);
+  unsigned char saved[sizeof(out)];
+  memcpy(saved, &out, sizeof(out));
+  CHECK(wl_codec_decode(&desc, wire, sizeof(wire), &out, &scratch) == WL_CODEC_ERR_CAPACITY);
+  CHECK(memcmp(saved, &out, sizeof(out)) == 0);
+  CHECK(wl_codec_decode_local(&desc, wire, 4U, &out) == WL_CODEC_OK);
+  CHECK(out.count == 2U && out.items[1] == 20U);
+  uint8_t encoded[4];
+  size_t n;
+  CHECK(wl_codec_encode(&desc, &out, encoded, sizeof(encoded), &n) == WL_CODEC_OK);
+  CHECK(n == 4U && memcmp(encoded, wire, n) == 0);
+  ++out.count;
+  CHECK(wl_codec_encode(&desc, &out, encoded, sizeof(encoded), &n) == WL_CODEC_ERR_INVALID_VALUE);
+  CHECK(wl_codec_decode_local(&desc, NULL, 0U, &out) == WL_CODEC_OK && out.count == 0U);
+  CHECK(wl_codec_encode(&desc, &out, NULL, 0U, &n) == WL_CODEC_OK && n == 0U);
+}
+
 static void test_field_limit(int positional) {
   wl_codec_field_t many[WL_CODEC_MAX_FIELDS];
   uint32_t input[WL_CODEC_MAX_FIELDS], output[WL_CODEC_MAX_FIELDS], scratch[WL_CODEC_MAX_FIELDS];
@@ -325,6 +355,7 @@ int main(void) {
   test_nested(0);
   test_nested(1);
   test_repeated();
+  test_inline_repeated();
   test_field_limit(0);
   test_field_limit(1);
   test_helpers();

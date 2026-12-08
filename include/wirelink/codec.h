@@ -98,7 +98,8 @@ typedef enum wl_codec_card {
   WL_CODEC_CARD_REQUIRED = 1,
   WL_CODEC_CARD_REPEATED = 2,
   WL_CODEC_CARD_PACKED = 3,
-  WL_CODEC_CARD_REQUIRED_PACKED = 4
+  WL_CODEC_CARD_REQUIRED_PACKED = 4,
+  WL_CODEC_CARD_BOUNDED_REPEATED = 5
 } wl_codec_card_t;
 
 typedef enum wl_codec_lookup {
@@ -118,6 +119,9 @@ typedef wl_codec_status_t (*wl_codec_encode_fn)(const void *msg, uint8_t *out,
 typedef wl_codec_status_t (*wl_codec_decode_fn)(const uint8_t *input,
                                                 size_t input_length, void *out);
 
+/* Bounded repeated: offset addresses the inline array, count_offset its size_t
+ * count, and capacity_offset is the literal capacity. Inline string/bytes
+ * elements use presence_offset for their data offset within each element. */
 typedef struct wl_codec_field {
   uint16_t number;
   uint8_t kind;
@@ -128,7 +132,7 @@ typedef struct wl_codec_field {
   uint8_t key_len;
   uint8_t key[3];
   uint8_t has_default;
-  uint16_t presence_offset; /* Optional/optional-packed only; ignored otherwise. */
+  uint16_t presence_offset;
   uint16_t offset;
   uint16_t count_offset;
   uint16_t capacity_offset;
@@ -147,7 +151,7 @@ struct wl_codec_desc {
   uint16_t min_number;
   uint16_t max_number;
   uint8_t lookup;
-  uint8_t has_repeated;
+  uint8_t has_repeated; /* This message or a child needs external repeated storage. */
   const uint16_t *dense_map;
   wl_codec_clear_fn clear;
   wl_codec_measure_fn measure;

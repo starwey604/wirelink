@@ -108,6 +108,10 @@ tag = varint( (field_number << 3) | wire_type )
 - 未知 `field_number` 允许按 `wire_type` 安全跳过（`wl_codec_skip`），保证字段演进兼容性。
 - 字段默认必选，显式 `required` 含义相同；必选字段不生成 `has_*`。只有 `optional` / `optional packed` 使用存在位。必选字段缺失返回 `WL_CODEC_ERR_MISSING_REQUIRED_FIELD`；重复非 `repeated` 字段返回 `WL_CODEC_ERR_DUPLICATE_FIELD`。
 
+`repeated uint16 faults<8> @id(1);` 表示 0 到 8 个元素。每个元素各写一次字段 Tag 和值，不写总数，也不引入新的 wire type。例如 `[7, 300]` 编码为 `08 07 08 AC 02`，空数组则不写任何字节。对同一组值，有界和无界 `repeated` 的编码完全相同；解码第 9 个元素返回 `WL_CODEC_ERR_CAPACITY`，普通事务解码不提交结果。
+
+`repeated bytes<64> chunks<8>` 中，64 限制每块的字节数，8 限制块数；最坏载荷为 8 倍的「Tag + 长度前缀 + 64 字节」。与之不同，`packed float32 axes[3]` 恰好含 3 个元素，只写一次 Tag。`positional_v1` 不支持有界或无界 `repeated`。
+
 ### 2. Positional-v1（可选超紧凑定序编码，仅限普通消息路由）
 
 当 `.wl` 节点设置 `codec = positional_v1`，或普通 `send` / `recv` 路由使用 `@codec(positional_v1)` 时，取消字段 Tag。RPC 不使用此编码：

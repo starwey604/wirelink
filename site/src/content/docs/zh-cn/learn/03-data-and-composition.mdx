@@ -85,8 +85,9 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **有界 UTF-8 字符串** | `string<31> name @id(1);` | `struct { size_t length; char data[32]; }` | 线缆只传实际 `length` 字节；解码校 UTF-8 并自动补 `'\0'` |
 | **有界字节块** | `bytes<64> payload @id(2);` | `struct { size_t length; uint8_t data[64]; }` | 任意二进制载荷，配套 `<msg>_set_payload(msg, ptr, len)` |
+| **有界变长数组** | `repeated uint16 faults<8> @id(5);` | `size_t faults_count; uint16_t faults[8];` | 最多 8 个元素，每个元素各带一个 Tag（Schema-v1） |
 | **定长紧凑数组** | `packed float32 accel[3] @id(3);` | `float accel[3];` | 无每元素 Tag 开销 |
-| **枚举** | `enum Mode @id(1) { IDLE = 0; RUN = 1; }` | 强类型 C `enum` | 解码自动拒绝未定义枚举值 |
+| **枚举** | `enum Mode @id(1) { IDLE = 0; RUN = 1; }` | 以 `int32_t` 存储的枚举值 | 保留未声明的数值，便于兼容新枚举成员 |
 | **可选字段** | `optional int32 temp @id(4);` | `bool has_temp;` + `int32_t temp;` | 未传时 `has_temp == false`，用于协议升级兼容 |
 
 *(完整语法与 `reserved` / `[default = ...]` 细节见[.wl 协议语法手册](/wirelink/zh-cn/concepts/schema-language/)。)*
