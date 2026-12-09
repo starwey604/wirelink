@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <wirelink/codec.h>
 #include <wirelink/node.h>
+#include <wirelink/version.h>
 // Isolate schema names from system C++ typedefs.
 namespace calculator::wlc_native {
 #include "calculator.h"

@@ -45,13 +45,13 @@
     },
     {
       "path": "generated/calculator.h",
-      "size": 3584,
-      "digest": "0xf20ddd8f28aa7607"
+      "size": 3585,
+      "digest": "0x9d275271e18ac35f"
     },
     {
       "path": "generated/calculator_manifest.json",
       "size": 1115,
-      "digest": "0xa90cfb87ed58859b"
+      "digest": "0x17364c02043be6c9"
     },
     {
       "path": "include/calculator/client.hpp",
@@ -120,8 +120,8 @@
     },
     {
       "path": "src/native.hpp",
-      "size": 341,
-      "digest": "0xdb3ea752ae19c50e"
+      "size": 371,
+      "digest": "0xabcfadb93c9a03af"
     },
     {
       "path": "src/python.cpp",

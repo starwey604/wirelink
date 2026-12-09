@@ -7,8 +7,17 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
-#include <wirelink/codec.h>
 #include <float.h>
+#include <wirelink/codec.h>
+#include <wirelink/node.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
+#include <wirelink/version.h>
+
+#if WIRELINK_CODEGEN_CONTRACT != 1
+#error "WLC requires generated-code contract 1"
+#endif
 
 #if defined(__cplusplus)
 static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 && FLT_MIN_EXP == -125, "WLC float32 requires IEEE-754 binary32");
@@ -205,15 +214,6 @@ size_t numbers_encoded_size(const numbers_t *value);
 wl_codec_status_t numbers_encode(const numbers_t *value, uint8_t *out, size_t out_capacity, size_t *out_length);
 wl_codec_status_t numbers_decode(const uint8_t *input, size_t input_length, numbers_t *out);
 
-#include <wirelink/node.h>
-#ifndef __cplusplus
-#include <stdalign.h>
-#endif
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
-
 typedef struct device_node device_node_t;
 #define DEVICE_REQUEST_FRAME_MAX 222U
 #define DEVICE_REPLY_FRAME_MAX 0U
@@ -246,6 +246,7 @@ typedef void (*device_get_info_ex_cb_t)(void *, wl_rpc_result_t, const info_resp
 /* Simplified calls start their timeout on the next step(now). */
 wl_err_t device_call_get_info(device_node_t *self, const info_request_t *request, device_get_info_cb_t callback);
 wl_err_t device_call_get_info_ex(device_node_t *self, const info_request_t *request, uint32_t now, uint32_t timeout_ms, device_get_info_ex_cb_t callback, void *user, wl_call_handle_t *out);
+
 #ifdef __cplusplus
 }
 #endif

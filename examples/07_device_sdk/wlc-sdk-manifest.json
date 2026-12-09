@@ -106,13 +106,13 @@
     },
     {
       "path": "generated/device.h",
-      "size": 10259,
-      "digest": "0xe5348cda54ecc65f"
+      "size": 10260,
+      "digest": "0x1b19685a5fdc17e1"
     },
     {
       "path": "generated/device_manifest.json",
       "size": 2437,
-      "digest": "0xc366f9c1afd3a309"
+      "digest": "0x187d64100234bc04"
     },
     {
       "path": "include/device/client.hpp",
@@ -181,8 +181,8 @@
     },
     {
       "path": "src/native.hpp",
-      "size": 369,
-      "digest": "0x76f9a7af9db228a8"
+      "size": 399,
+      "digest": "0xcbaff8bbb1127a01"
     },
     {
       "path": "src/python.cpp",

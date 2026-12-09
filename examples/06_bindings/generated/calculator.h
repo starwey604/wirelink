@@ -8,6 +8,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <wirelink/codec.h>
+#include <wirelink/node.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
+#include <wirelink/version.h>
+
+#if WIRELINK_CODEGEN_CONTRACT != 1
+#error "WLC requires generated-code contract 1"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,15 +54,6 @@ size_t add_response_encoded_size(const add_response_t *value);
 wl_codec_status_t add_response_encode(const add_response_t *value, uint8_t *out, size_t out_capacity, size_t *out_length);
 wl_codec_status_t add_response_decode(const uint8_t *input, size_t input_length, add_response_t *out);
 
-#include <wirelink/node.h>
-#ifndef __cplusplus
-#include <stdalign.h>
-#endif
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
-
 typedef struct calculator_node calculator_node_t;
 #define CALCULATOR_REQUEST_FRAME_MAX 24U
 #define CALCULATOR_REPLY_FRAME_MAX 0U
@@ -81,6 +81,7 @@ typedef void (*calculator_add_ex_cb_t)(void *, wl_rpc_result_t, const add_respon
 /* Simplified calls start their timeout on the next step(now). */
 wl_err_t calculator_call_add(calculator_node_t *self, const add_request_t *request, calculator_add_cb_t callback);
 wl_err_t calculator_call_add_ex(calculator_node_t *self, const add_request_t *request, uint32_t now, uint32_t timeout_ms, calculator_add_ex_cb_t callback, void *user, wl_call_handle_t *out);
+
 #ifdef __cplusplus
 }
 #endif

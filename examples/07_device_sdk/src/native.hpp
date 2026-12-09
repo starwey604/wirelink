@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <wirelink/codec.h>
 #include <wirelink/node.h>
+#include <wirelink/version.h>
 // Isolate schema names from system C++ typedefs.
 namespace device::wlc_native {
 #include "device.h"
