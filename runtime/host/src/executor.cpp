@@ -22,12 +22,12 @@ wl_err_t Executor::initialize(wl_node_t &node, wl_clock_t clock) {
   state_ = State::ready;
   return WL_OK;
 }
-wl_err_t Executor::start() {
+wl_err_t Executor::start(StopHook on_stop) {
   std::lock_guard lock(gate_);
   if (state_ != State::ready) return WL_ERR_INVALID_STATE;
   try {
     state_ = State::running;
-    thread_ = std::thread([this] { run(); });
+    thread_ = std::thread([this, on_stop] { run(on_stop); });
     return WL_OK;
   } catch (const std::bad_alloc &) {
     state_ = State::ready;
@@ -100,7 +100,7 @@ bool Executor::commands(bool reject) {
   std::lock_guard lock(gate_);
   return !commands_.empty();
 }
-void Executor::run() noexcept {
+void Executor::run(StopHook on_stop) noexcept {
   { std::lock_guard lock(gate_); owner_ = std::this_thread::get_id(); }
   auto failure = []() noexcept -> wl_err_t {
     try { throw; }
@@ -133,6 +133,7 @@ void Executor::run() noexcept {
     if (error != WL_OK) { last_error_.store(error); request_stop(); }
   }
   while (commands(true)) {}
+  if (on_stop) on_stop(node_);
   for (;;) {
     try { close_result_ = wl_node_close(node_, now()); }
     catch (...) { close_result_ = failure(); }

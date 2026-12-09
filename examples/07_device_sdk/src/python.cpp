@@ -204,7 +204,7 @@ struct wlc_python_signal_handle {
 NB_MODULE(_native, module) {
   module.attr("core_version") = WIRELINK_VERSION_STRING;
   module.attr("codegen_contract") = "1";
-  module.attr("binding_api") = 3;
+  module.attr("binding_api") = 4;
   nb::class_<wirelink::Error>(module, "Error")
       .def_prop_ro("kind", [](const wirelink::Error& e) { return wirelink::error_kind_name(e.kind); })
       .def_prop_ro("status", [](const wirelink::Error& e) { return e.completion.status; })
@@ -285,11 +285,13 @@ NB_MODULE(_native, module) {
         return nb::make_tuple(std::move(result).value(), nb::none());
       })
       ;
-  module.def("connect", [](const std::string& peer_address, std::uint16_t peer_port,
-                           const std::string& bind_address, std::uint16_t bind_port) {
+  module.def("timeout_error", [] { return wirelink::Error::local(WL_ERR_TIMEOUT); });
+  module.def("connect", [](const std::string& peer_address, std::uint16_t peer_port, const std::string& bind_address, std::uint16_t bind_port, std::uint32_t connect_timeout_ms) {
+    wirelink::UdpOptions options{peer_address, peer_port, bind_address, bind_port};
+    options.connect_timeout_ms = connect_timeout_ms;
     auto result = [&] {
       nb::gil_scoped_release release;
-      return device::Client::connect({peer_address, peer_port, bind_address, bind_port});
+      return device::Client::connect(options);
     }();
     if (!result) return nb::make_tuple(nb::none(), wirelink::Error(result.error()));
     return nb::make_tuple(std::move(result).value(), nb::none());

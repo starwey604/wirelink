@@ -1,6 +1,6 @@
 ---
 title: 上位机 SDK：Python 与 C++20
-description: 使用 wlc sdk 生成强类型、线程安全的 UDP 上位机客户端，并构建免编译可分发 wheel 包。
+description: 使用 wlc sdk 生成强类型、线程安全的 UDP、串口或 USB bulk 上位机客户端，并构建免编译可分发 wheel 包。
 sidebar:
   order: 3
 ---
@@ -9,7 +9,7 @@ sidebar:
 
 ## 一键生成 SDK 工程
 
-选择同一份 `.wl` 中具有 `call` 路由的客户端节点，即可产出独立可编译的 SDK 项目骨架（已内置 `CMakeLists.txt`、`pyproject.toml`、C++ 头文件与 Python 封装）：
+选择同一份 `.wl` 中具有 `call`、`send` 或 `recv` 路由的客户端节点，即可产出独立可编译的 SDK 项目骨架（已内置 `CMakeLists.txt`、`pyproject.toml`、C++ 头文件与 Python 封装）：
 
 ```sh
 wlc sdk arm_control.wl --node controller --out-dir ./arm_sdk
@@ -20,15 +20,15 @@ wlc sdk arm_control.wl --node controller --out-dir ./arm_sdk
 
 ## Python 客户端：同步 `Client` 与异步 `AsyncClient`
 
-当前生成器仅提供 UDP 传输。多个客户端节点时必须传 `--node`；没有显式客户端节点时可从顶层 RPC 合成客户端。
+默认生成 UDP 客户端。生成时指定 `--transport serial` 或 `--transport usb_bulk`，Python 包就会导出对应的 `Serial` 或 `UsbBulk` 连接配置，分别使用 COBS/CRC16 或原生帧。多个客户端节点时用 `--node` 选择；若没有显式客户端节点，可从顶层 RPC 合成客户端。
 
-生成的 Python 分发包自带 `Client`、`AsyncClient` 与底层 `Udp` 传输对象。底层原生扩展运行在独立 I/O 会话线程，不会在等待响应时阻塞整个 Python 解释器的异步事件循环。
+例如，节点声明 `recv Telemetry;` 时，同步客户端可以调用 `client.recv_telemetry(timeout=1.0)`；异步客户端可用 `async for message in client.iter_telemetry()` 读到连接关闭。每条接收路由各保留最近 64 条消息；缓冲已满时替换最早的消息，用 `recv_telemetry_dropped()` 查看丢失数。关闭后仍可读完已缓冲的消息。声明 `send Telemetry;` 则生成 `send_telemetry` 与接受消息对象的 `send_telemetry_message`。
 
 | 异常类型 | 父类 | 常见触发场景 |
 | :--- | :--- | :--- |
 | `WirelinkError` | `Exception` | 所有 Wirelink 运行时异常基类，携带底层 `error` 信息 |
 | `RejectedError` | `WirelinkError` | 设备服务端主动返回 `WL_RPC_REJECTED`，`error.status` 为业务拒绝码 |
-| `RpcTimeoutError` | `WirelinkError`, `TimeoutError` | RPC 在设定的 `timeout` 内未收到响应 |
+| `RpcTimeoutError` | `WirelinkError`, `TimeoutError` | RPC 或普通消息接收超过指定的 `timeout` |
 | `CancelledError` | `WirelinkError` | 在途 RPC 被显式取消 |
 | `QueueFullError` | `WirelinkError` | 并发出站槽位已满（对应底层背压 `WL_ERR_WOULD_BLOCK`） |
 | `ClosedError` | `WirelinkError` | 尝试在已关闭的客户端实例上发起新操作 |

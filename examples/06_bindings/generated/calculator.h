@@ -46,6 +46,9 @@ wl_codec_status_t add_response_encode(const add_response_t *value, uint8_t *out,
 wl_codec_status_t add_response_decode(const uint8_t *input, size_t input_length, add_response_t *out);
 
 #include <wirelink/node.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
 #include <wirelink/version.h>
 #if WIRELINK_CODEGEN_CONTRACT != 1
 #error "WLC requires generated-code contract 1"
@@ -59,12 +62,13 @@ typedef struct calculator_node calculator_node_t;
 #define CALCULATOR_TX_FRAME_MAX 24U
 #define CALCULATOR_RX_WIRE_MAX 18U
 #define CALCULATOR_TX_WIRE_MAX 24U
+#define CALCULATOR_RX_UNIT_SIZE 19U
 /* Accept and drain the whole frame, or reject it without consuming bytes. */
 typedef wl_err_t (*calculator_tx_write_fn)(calculator_node_t *self, const uint8_t *data, size_t length);
 struct calculator_node {
   wl_node_t node;
-  uint8_t requests[WL_ENDPOINT_CALLS][24];
-  uint8_t rx[2U][CALCULATOR_RX_WIRE_MAX + 1U];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t requests[WL_ENDPOINT_CALLS][24];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][CALCULATOR_RX_UNIT_SIZE];
   calculator_tx_write_fn tx_write;
 };
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */

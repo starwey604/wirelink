@@ -206,7 +206,7 @@ installed Wirelink package. `wlc-sdk-build.json` records endpoint contract 1
 in the `wirelink-sdk-build-v3` format.
 
 The [Device SDK](../07_device_sdk/README.md) exercises owned string/bytes, optional,
-enum, packed-array and nested-message values. Generated SDKs provide UDP RPC clients;
-subscriptions, Python handlers, Serial/USB, dynamic schemas, free-threaded Python
-and subinterpreters are outside this interface. For a long job, define a separate
-status-query RPC in the application protocol.
+enum, packed-array and nested-message values. This calculator uses UDP and only
+declares RPCs. To generate a client for a different transport, select
+`wlc sdk --transport serial` or `--transport usb_bulk`. Add `send` and `recv`
+routes to the host node to exchange ordinary messages alongside RPCs.

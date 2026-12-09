@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.21)
 project(CalculatorSdk VERSION 0.0.99 LANGUAGES C CXX)
-if(PROJECT_IS_TOP_LEVEL)
-  include(CTest)
-endif()
+include(CTest)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Wirelink CONFIG REQUIRED COMPONENTS cpp_host)
@@ -79,6 +77,6 @@ if(CALCULATOR_BUILD_PYTHON)
     DESTINATION calculator_sdk COMPONENT python)
 endif()
 
-if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
   add_subdirectory(tests)
 endif()

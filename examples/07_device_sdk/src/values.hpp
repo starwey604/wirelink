@@ -27,6 +27,7 @@ inline bool to_c(const Settings& input, wlc_native::settings_t& output) {
     if ((*input.label).size() > 12U) return false;
     output.label.length = (*input.label).size();
     std::copy((*input.label).begin(), (*input.label).end(), output.label.data);
+    output.label.data[output.label.length] = '\0';
   }
   {
     output.enabled = input.enabled;
@@ -60,6 +61,7 @@ inline bool to_c(const Settings& input, wlc_native::settings_t& output) {
     if ((*input.class_).size() > 8U) return false;
     output.class_.length = (*input.class_).size();
     std::copy((*input.class_).begin(), (*input.class_).end(), output.class_.data);
+    output.class_.data[output.class_.length] = '\0';
   }
   output.has_timeout = input.timeout_.has_value();
   if (output.has_timeout) {
@@ -118,6 +120,7 @@ inline bool to_c(const InfoResponse& input, wlc_native::info_response_t& output)
     if (input.name.size() > 32U) return false;
     output.name.length = input.name.size();
     std::copy(input.name.begin(), input.name.end(), output.name.data);
+    output.name.data[output.name.length] = '\0';
   }
   {
     if (!to_c(input.settings, output.settings)) return false;
@@ -278,6 +281,7 @@ inline bool to_c(const Numbers& input, wlc_native::numbers_t& output) {
     if ((*input.text).size() > 16U) return false;
     output.text.length = (*input.text).size();
     std::copy((*input.text).begin(), (*input.text).end(), output.text.data);
+    output.text.data[output.text.length] = '\0';
   }
   return true;
 }

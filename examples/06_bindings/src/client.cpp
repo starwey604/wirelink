@@ -16,11 +16,18 @@ wl_err_t create(uint32_t instance, wl_transport_t* transport, wl_node_t** out) {
   if (status == WL_OK) *out = &owner.release()->node;
   return status;
 }
+constexpr wirelink::EndpointFactory factory{create, destroy};
 }
 wirelink::Result<Client> Client::connect(const wirelink::UdpOptions& options) {
-  auto session = wirelink::Session::connect(options, {create, destroy});
+  return from_session(wirelink::Session::connect(options, factory));
+}
+wirelink::Result<Client> Client::connect(wirelink::TransportOptions options) {
+  return from_session(wirelink::Session::connect(options, factory));
+}
+wirelink::Result<Client> Client::from_session(wirelink::Result<wirelink::Session> session) {
   if (!session) return session.error();
-  return Client(std::move(session).value());
+  Client client(std::move(session).value());
+  return client;
 }
 wirelink::Result<AddResponse> Client::add(const AddRequest& request,
     std::chrono::milliseconds timeout) {

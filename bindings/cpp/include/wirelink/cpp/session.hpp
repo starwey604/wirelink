@@ -5,6 +5,7 @@
 #include "wirelink/cpp/operation.hpp"
 #include "wirelink/host/endpoint.h"
 #include "wirelink/platform.h"
+#include <functional>
 #include <memory>
 #include <string>
 namespace wirelink {
@@ -31,6 +32,8 @@ struct EndpointFactory {
   // releases its allocations and leaves out null.
   wl_err_t (*create)(uint32_t instance, wl_transport_t *transport, wl_node_t **out);
   void (*destroy)(wl_node_t *) noexcept;
+  // Must be idempotent: session loss, owner stop and final teardown notify.
+  void (*on_close)(wl_node_t *) noexcept {};
 };
 class Session {
 public:
@@ -53,6 +56,8 @@ public:
   bool on_owner_thread() const noexcept;
   uint16_t local_port() const noexcept;
   wl_err_t last_error() const noexcept;
+  // Run a bounded action on the node owner, waiting only for local execution.
+  wl_err_t run(std::function<wl_err_t(wl_node_t *, uint32_t)> action) noexcept;
   // Waits only for bounded owner-side admission, never for a remote result.
   // Success means the core has already snapshotted the request. Failure creates
   // no core call/callback. Each task object has one submission attempt.

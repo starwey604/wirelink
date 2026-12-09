@@ -40,8 +40,9 @@ struct Session::Impl {
     if (--callers == 0) callers_finished.notify_all();
   }
   void install_callbacks() {
-    client = wl_node_session_role(node) == WL_SESSION_CLIENT;
-    if (!client) return;
+    const auto role = wl_node_session_role(node);
+    client = role == WL_SESSION_CLIENT;
+    if (role == WL_SESSION_NONE || (!client && !factory.on_close)) return;
     auto &config = node->core.session->config;
     previous = config;
     config.session_user = this;
@@ -55,6 +56,7 @@ struct Session::Impl {
       auto &p = *static_cast<Impl *>(user);
       { std::lock_guard lock(p.gate); p.active = false; p.close_reason = reason; }
       p.changed.notify_all();
+      if (p.factory.on_close) p.factory.on_close(p.node);
       if (p.previous.on_close) p.previous.on_close(p.previous.session_user, peer, reason);
     };
   }
@@ -92,7 +94,7 @@ struct Session::Impl {
       std::unique_lock lock(gate);
       closing = true;
       callers_finished.wait(lock, [this] { return callers == 0; });
-      if (active && executor.state() == host::Executor::State::running &&
+      if (client && active && executor.state() == host::Executor::State::running &&
           executor.post([this](uint32_t) { (void)wl_node_session_close(node); }) == WL_OK) {
         changed.wait_for(lock, std::chrono::milliseconds(20), [this] {
           return !active || executor.state() != host::Executor::State::running;
@@ -113,10 +115,29 @@ struct Session::Impl {
         if (status != WL_ERR_BUSY && status != WL_ERR_WOULD_BLOCK) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
+      if (factory.on_close) factory.on_close(node);
       factory.destroy(node);
       node = nullptr;
     }
     if (auto destroy = std::exchange(destroy_transport, nullptr)) destroy(transport_context);
+  }
+  template<class Action> wl_err_t execute(Action action) {
+    if (executor.on_owner_thread()) return action(node, environment.clock.now_ms(environment.clock.user_data));
+    struct Admission {
+      std::mutex mutex; std::condition_variable changed;
+      bool done{}; wl_err_t result{WL_ERR_INVALID_STATE};
+      void complete(wl_err_t value) {
+        std::lock_guard lock(mutex); result = value; done = true; changed.notify_one();
+      }
+    } admission;
+    const auto status = executor.post(
+        [this, &action, &admission](uint32_t now) {
+          admission.complete(action(node, now));
+        }, [&admission](wl_err_t error) { admission.complete(error); });
+    if (status != WL_OK) return status;
+    std::unique_lock lock(admission.mutex);
+    admission.changed.wait(lock, [&] { return admission.done; });
+    return admission.result;
   }
   wl_err_t admit(const std::shared_ptr<detail::AsyncCall> &call, uint32_t began,
                   uint32_t timeout, uint32_t now) {
@@ -203,7 +224,7 @@ Result<Session> Session::connect_owned(TransportOptions options, EndpointFactory
     p->install_callbacks();
     const auto began = p->client ? options.environment.clock.now_ms(options.environment.clock.user_data) : 0U;
     status = p->executor.initialize(*p->node, options.environment.clock);
-    if (status == WL_OK) status = p->executor.start();
+    if (status == WL_OK) status = p->executor.start(factory.on_close);
     if (status != WL_OK) return Error::local(status);
     p->started = true;
     if (p->client) {
@@ -234,6 +255,20 @@ uint16_t Session::local_port() const noexcept { return impl_ ? impl_->port : 0; 
 wl_err_t Session::last_error() const noexcept {
   return impl_ ? impl_->executor.last_error() : WL_ERR_NOT_INITIALIZED;
 }
+wl_err_t Session::run(std::function<wl_err_t(wl_node_t *, uint32_t)> action) noexcept {
+  auto p = impl_;
+  if (!action) return WL_ERR_INVALID_ARG;
+  if (!p || !p->enter()) return WL_ERR_NOT_INITIALIZED;
+  struct Guard { Impl *p; ~Guard() { p->leave(); } } guard{p.get()};
+  if (p->executor.state() != host::Executor::State::running) return WL_ERR_NOT_INITIALIZED;
+  try {
+    return p->execute([&](wl_node_t *node, uint32_t now) -> wl_err_t {
+      try { return action(node, now); }
+      catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
+      catch (...) { return WL_ERR_INVALID_STATE; }
+    });
+  } catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
+}
 wl_err_t Session::submit(std::shared_ptr<detail::AsyncCall> call, uint32_t timeout) noexcept {
   auto p = impl_;
   if (!p) return WL_ERR_NOT_INITIALIZED;
@@ -257,22 +292,7 @@ wl_err_t Session::submit(std::shared_ptr<detail::AsyncCall> call, uint32_t timeo
         }) == WL_OK;
       } catch (const std::bad_alloc &) { return false; }
     };
-    if (p->executor.on_owner_thread()) return p->admit(call, began, timeout, began);
-    struct Admission {
-      std::mutex mutex; std::condition_variable changed;
-      bool done{}; wl_err_t result{WL_ERR_INVALID_STATE};
-      void complete(wl_err_t value) {
-        std::lock_guard lock(mutex); result = value; done = true; changed.notify_one();
-      }
-    } admission;
-    const auto status = p->executor.post(
-        [self = p.get(), call, began, timeout, &admission](uint32_t now) {
-          admission.complete(self->admit(call, began, timeout, now));
-        }, [&admission](wl_err_t error) { admission.complete(error); });
-    if (status != WL_OK) return status;
-    std::unique_lock lock(admission.mutex);
-    admission.changed.wait(lock, [&] { return admission.done; });
-    return admission.result;
+    return p->execute([&](wl_node_t *, uint32_t now) { return p->admit(call, began, timeout, now); });
   } catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
 }
 } // namespace wirelink

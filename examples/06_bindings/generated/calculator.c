@@ -249,12 +249,46 @@ wl_codec_status_t add_response_decode(const uint8_t *input, size_t input_length,
 
 
 #include <limits.h>
+static wl_codec_status_t add_response_decode_local(const uint8_t *input, size_t length, add_response_t *out) {
+  if (!out || (length && !input)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length ? input + length : input;
+  uint64_t seen[1] = {0};
+  while (cursor != end) {
+    uint64_t key;
+    wl_codec_status_t status = wl_codec_getv(&cursor, end, &key);
+    if (status != WL_CODEC_OK) return status;
+    uint64_t number = key >> 3U;
+    uint8_t wire = (uint8_t)(key & 7U);
+    if (!number || number > UINT16_MAX || (wire != 0U && wire != 1U && wire != 2U && wire != 5U)) return WL_CODEC_ERR_MALFORMED;
+    switch ((uint16_t)number) {
+    case 1U: {
+      if (wire != 0U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(1)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(1);
+      uint64_t w = 0U;
+      wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+      if (s != WL_CODEC_OK) return s;
+      if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+      const int32_t sv = wl_codec_unzz32((uint32_t)w);
+      out->sum = (int32_t)sv;
+      break;
+    }
+    default:
+      status = wl_codec_skip(&cursor, end, wire);
+      if (status != WL_CODEC_OK) return status;
+      break;
+    }
+  }
+  if ((seen[0] & UINT64_C(1)) != UINT64_C(1)) return WL_CODEC_ERR_MISSING_REQUIRED_FIELD;
+  return WL_CODEC_OK;
+}
 static void calculator_complete_add(wl_endpoint_t *core, const wl_endpoint_call_t *call, wl_rpc_result_t result, const uint8_t *body, size_t length) {
   (void)core;
   add_response_t response;
   const add_response_t *view = NULL;
   if (result.outcome == WL_RPC_SUCCESS) {
-    if (add_response_decode(body, length, &response) == WL_CODEC_OK) view = &response;
+    if (add_response_decode_local(body, length, &response) == WL_CODEC_OK) view = &response;
     else result = (wl_rpc_result_t){WL_RPC_LOCAL_ERROR, WL_ERR_CORRUPT_PAYLOAD};
   }
   ((calculator_add_cb_t)call->callback)((calculator_node_t *)core, result, view);
@@ -264,7 +298,7 @@ static void calculator_complete_add_ex(wl_endpoint_t *core, const wl_endpoint_ca
   add_response_t response;
   const add_response_t *view = NULL;
   if (result.outcome == WL_RPC_SUCCESS) {
-    if (add_response_decode(body, length, &response) == WL_CODEC_OK) view = &response;
+    if (add_response_decode_local(body, length, &response) == WL_CODEC_OK) view = &response;
     else result = (wl_rpc_result_t){WL_RPC_LOCAL_ERROR, WL_ERR_CORRUPT_PAYLOAD};
   }
   ((calculator_add_ex_cb_t)call->callback)(call->user, result, view);
@@ -298,6 +332,9 @@ static wl_err_t calculator_sync_write(wl_node_t *node, const uint8_t *data, size
   calculator_node_t *self = (calculator_node_t *)node;
   return self->tx_write(self, data, length);
 }
+static const wl_rx_route_t calculator_rx_routes[] = {
+  {21U, 12U, 0U},
+};
 static wl_err_t calculator_bind_impl(calculator_node_t *self, uint32_t instance, wl_transport_t *transport, calculator_tx_write_fn tx_write) {
   if (self == NULL) return WL_ERR_INVALID_ARG;
   if (transport == NULL && tx_write == NULL) return WL_ERR_INVALID_ARG;
@@ -308,6 +345,7 @@ static wl_err_t calculator_bind_impl(calculator_node_t *self, uint32_t instance,
     .rx_storage = &self->rx[0][0], .rx_storage_size = sizeof(self->rx),
     .rx_frame_max = CALCULATOR_RX_FRAME_MAX, .tx_frame_max = CALCULATOR_TX_FRAME_MAX,
     .rx_wire_max = CALCULATOR_RX_WIRE_MAX, .tx_wire_max = CALCULATOR_TX_WIRE_MAX,
+    .rx_routes = calculator_rx_routes, .rx_route_count = 1U,
     .storage = {
           .requests = &self->requests[0][0], .request_stride = 24U,
           .replies = NULL, .reply_stride = 0U,

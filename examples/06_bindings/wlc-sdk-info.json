@@ -1,6 +1,7 @@
 {
   "format": "wirelink-sdk-v1",
-  "binding_api": 3,
+  "transport": "udp",
+  "binding_api": 4,
   "namespace": "calculator",
   "python_package": "calculator_sdk",
   "distribution": "wirelink-calculator-sdk",

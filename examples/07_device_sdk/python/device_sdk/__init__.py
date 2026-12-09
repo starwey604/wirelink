@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins as _builtins
 from dataclasses import dataclass as _dataclass
 from types import TracebackType as _TracebackType
+from collections.abc import AsyncIterator as _AsyncIterator
 from typing import Any as _Any
 from . import _native, _runtime
 from ._runtime import (Udp, WirelinkError, ClosedError, RpcTimeoutError, CancelledError,
@@ -266,9 +267,9 @@ class Numbers:
 
 
 class Client:
-    """Owns a UDP connection. Calls and close may run from multiple threads.
+    """Owns a transport connection. Calls and close may run from multiple threads.
 
-    Connecting starts local I/O without a peer handshake. Responses own all data.
+    Session-enabled nodes wait for a peer lease at connect. Responses own all data.
     """
 
     def __init__(self, native_client: _native.Client) -> None:
@@ -280,7 +281,7 @@ class Client:
     def connect(cls, transport: Udp) -> Client:
         if not isinstance(transport, Udp):
             raise TypeError("transport must be Udp")
-        native, error = _native.connect(*transport.peer, *transport.bind)
+        native, error = _native.connect(*transport.peer, *transport.bind, transport._connect_timeout_ms)
         if error is not None:
             _runtime._raise(error)
         assert native is not None
@@ -351,7 +352,7 @@ class AsyncClient(_runtime.AsyncConnection):
         _runtime.asyncio.get_running_loop()
         if not isinstance(transport, Udp):
             raise TypeError("transport must be Udp")
-        native, error = _native.connect(*transport.peer, *transport.bind)
+        native, error = _native.connect(*transport.peer, *transport.bind, transport._connect_timeout_ms)
         if error is not None:
             _runtime._raise(error)
         assert native is not None

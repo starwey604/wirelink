@@ -30,9 +30,9 @@
   ],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "device.c", "size": 34339, "digest": "0x6deedffd9908a110"},
-    {"path": "device.h", "size": 10121, "digest": "0x0ca6fe761b7854b6"}
+    {"path": "device.c", "size": 45734, "digest": "0xfe1b64b0fce9191d"},
+    {"path": "device.h", "size": 10259, "digest": "0xe5348cda54ecc65f"}
   ]
 ,
-  "nodes": [{"name":"device","framing":"native","handlers":"static","timeout_ms":500,"rx_slots":2,"request_frame_capacity":222,"reply_frame_capacity":0,"message_frame_capacity":0,"rx_frame_capacity":228,"tx_frame_capacity":222,"rx_wire_capacity":228,"tx_wire_capacity":222}]
+  "nodes": [{"name":"device","framing":"native","handlers":"static","timeout_ms":500,"rx_slots":2,"rx_unit_size":229,"request_frame_capacity":222,"reply_frame_capacity":0,"message_frame_capacity":0,"rx_frame_capacity":228,"tx_frame_capacity":222,"rx_wire_capacity":228,"tx_wire_capacity":222}]
 }

@@ -1,8 +1,11 @@
 # CalculatorSdk
 
 Generated C++20 / Python 3.10+ SDK for `calculator`, version `0.0.99`.
-The source API is binding revision 3. It supports managed,
-synchronous and asynchronous RPC over UDP. Connecting opens local I/O without a peer handshake.
+The source API is binding revision 4. It supports managed,
+synchronous and asynchronous RPC and ordinary messages over `udp`. Stateless nodes open local I/O immediately.
+For a node with `lease_ms`, connect waits for a peer lease. Set
+`Udp(..., connect_timeout=0.5)` to limit that wait to half a second;
+`None` uses the lease-based default.
 
 ## Python users
 
@@ -18,20 +21,19 @@ from calculator_sdk import Client, Udp
 with Client.connect(Udp(peer=("127.0.0.1", 49101))) as device:
     # Call a schema service with device.<service>(field=value, timeout=1.0),
     # or device.<service>_request(Request(...), timeout=1.0).
-    print(device.local_port)
+    print(device.is_open)
 ```
 
 `AsyncClient` provides the same typed service methods with `await`. Create it
 inside a running event loop and use `async with AsyncClient.connect(Udp(...))`
-or `await client.close()`. Connect opens local I/O synchronously without a peer
-handshake; RPCs and orderly close keep the event loop available. A client belongs
+or `await client.close()`. Connect is synchronous; RPCs and orderly close keep the event loop available. A client belongs
 to its creating loop. Each connection has one completion-notification thread,
 independent of RPC count; its native owner never runs Python.
 
 Task cancellation raises `asyncio.CancelledError` and requests cancellation of that
 native call. Native RPC timeout raises `RpcTimeoutError`; connection shutdown
 settles remaining admitted calls with `ClosedError`. Cancellation
-cannot undo work already performed by the peer. At most eight `AsyncClient` operations
+cannot undo work already performed by the peer. At most eight `AsyncClient` RPCs
 can await result delivery per client, including completed results not yet drained;
 native endpoint capacity may reject earlier with `QueueFullError` (four calls).
 
@@ -78,7 +80,7 @@ find_package(CalculatorSdk CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE CalculatorSdk::client)
 ```
 
-Include `<calculator/client.hpp>` and use `calculator::Client::connect(UdpOptions)`.
+Include `<calculator/client.hpp>` and use `calculator::Client::connect(wirelink::UdpOptions)`.
 Connect and RPC return `wirelink::Result<T>`. The handle is move-only; calls and
 close are safe from multiple threads. Moving/destroying a handle requires
 exclusive access to the handle; keep request objects unchanged during calls.
@@ -93,13 +95,14 @@ return; an admission error creates no future callback. Close completes pending
 calls with ClosedError; explicit cancellation completes with CancelledError.
 Neither cancellation nor timeout rolls back remote execution. There is no
 automatic retry or replay suppression: applications own idempotency and retries.
-Long work can return a job ID and expose a separate status-query RPC. This SDK
-accepts RPC-client-only nodes; ordinary status messages use a separate application
-endpoint. C++ timeouts are milliseconds in `1..INT32_MAX`; Python timeouts are
+C++ RPC timeouts are milliseconds in `1..INT32_MAX`; Python timeouts are
 positive seconds, rounded up to milliseconds, at most `2147483.647` seconds.
 They include owner-command queue time. Owner callbacks must not wait, join or
 destroy their own Session; external close performs the join.
 The installed C++ package requires the matching native Wirelink development package.
+
+C++ callers may pass `wirelink::TransportOptions` to bind another transport with
+the generated node's framing and RX layout.
 
 ## Values and compatibility
 
@@ -120,8 +123,6 @@ The installed C++ package requires the matching native Wirelink development pack
   Parameter validation raises TypeError/ValueError; native RPC errors have distinct
   classes. Blocking native operations release the GIL.
 
-This SDK does not provide subscriptions, Serial/USB, Bulk, dynamic
-schemas, free-threaded Python, subinterpreters, or a stable C++ binary ABI.
 Multiple independent wheels can coexist. Linking SDKs with overlapping generated
 C symbol names into one C++ executable needs shared codec composition and is not
 provided by this standalone package generator.

@@ -22,7 +22,7 @@ option(WIRELINK_BUILD_EXAMPLES "Build examples supported by available dependenci
 option(WIRELINK_BUILD_SPI_ADAPTER "Build Linux spidev packet SPI adapter" OFF)
 option(WIRELINK_BUILD_UDP_ADAPTER "Build packet UDP" OFF)
 option(WIRELINK_BUILD_HOST_RUNTIME "Build the endpoint owner thread/wait wrapper" OFF)
-option(WIRELINK_BUILD_CPP_BINDINGS "Build owning C++ UDP sessions" OFF)
+option(WIRELINK_BUILD_CPP_BINDINGS "Build owning C++ host sessions" OFF)
 option(WIRELINK_BUILD_ASTRIAL_ADAPTER "Build packet serial" OFF)
 option(WIRELINK_BUILD_ASTRIAL_USB_ADAPTER "Build packet USB" OFF)
 option(WIRELINK_BUILD_PACKET_TOOLS "Build packet transport tools and typed serial example" OFF)
@@ -216,7 +216,10 @@ if(_wl_build_udp)
   add_library(wirelink_udp adapters/asio_udp/src/packet_udp.cpp)
   add_library(Wirelink::udp ALIAS wirelink_udp)
   target_compile_features(wirelink_udp PUBLIC cxx_std_20)
-  target_compile_definitions(wirelink_udp PRIVATE ASIO_STANDALONE)
+  # Keep the header-only implementation private to this C transport. A serial
+  # backend in the same executable may use a different reactor (e.g. io_uring);
+  # merging their inline C++ symbols can silently stop serial RX.
+  target_compile_definitions(wirelink_udp PRIVATE ASIO_STANDALONE asio=wl_udp_asio)
   target_include_directories(wirelink_udp PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/adapters/asio_udp/include>
     $<INSTALL_INTERFACE:include>

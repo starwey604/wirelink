@@ -10,6 +10,20 @@
 #include <new>
 #include <thread>
 #include <vector>
+#ifdef WL_TEST_SERIAL
+#include "wirelink/cpp/serial.hpp"
+#include "serial_echo.h"
+#include <poll.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <util.h>
+#else
+#include <pty.h>
+#endif
+#endif
+#ifdef WL_TEST_USB
+#include "wirelink/cpp/usb_bulk.hpp"
+#endif
 using namespace std::chrono_literals;
 #define require(value) do { if (!(value)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #value); std::abort(); } } while (0)
 static int32_t execute(void *, const request_t *request, response_t *response) {
@@ -75,9 +89,11 @@ public:
     wl_udp_close(udp);
   }
 };
+static std::atomic<unsigned> local_closes{};
 static wirelink::Session connect(Server &server) {
   wirelink::UdpOptions options; options.peer_port = wl_udp_local_port(server.udp);
-  auto result = wirelink::Session::connect(options, {create, destroy});
+  auto result = wirelink::Session::connect(options, {create, destroy,
+      [](wl_node_t *) noexcept { ++local_closes; }});
   require(bool(result)); return std::move(result).value();
 }
 // This probe can vary its lease and withhold an RPC response to simulate a crash.
@@ -121,7 +137,7 @@ struct LeaseProbe {
   }
 };
 
-static std::atomic<unsigned> destroyed{}, forwarded_opens{}, forwarded_closes{};
+static std::atomic<unsigned> destroyed{}, forwarded_opens{}, forwarded_closes{}, close_hooks{};
 static const wirelink::EndpointFactory lease_factory{
   [](uint32_t id, wl_transport_t *t, wl_node_t **out) -> wl_err_t {
     auto p = std::make_unique<LeaseProbe>();
@@ -136,7 +152,8 @@ static const wirelink::EndpointFactory lease_factory{
     forwarded_closes += p->reason.load() != 0;
     ++destroyed;
     delete p;
-  }
+  },
+  [](wl_node_t *) noexcept { ++close_hooks; }
 };
 
 struct LeaseServer {
@@ -235,11 +252,13 @@ static void crash_takeover() {
   auto pending = std::make_shared<Call>(7);
   require(next.value().submit(pending, 5000) == WL_OK);
   until(std::chrono::steady_clock::now() + 1s, [&] { return server.p.requests > count; });
+  const auto hooks = close_hooks.load();
   require(server.owner.stop() == WL_OK); // Abrupt server stop: no wire CLOSE.
   require(pending->wait_for(1s));
   auto result = pending->result();
   require(!result && result.error().kind == wirelink::ErrorKind::timed_out &&
           result.error().completion.status == WL_ERR_NOT_CONNECTED);
+  until(std::chrono::steady_clock::now() + 1s, [&] { return close_hooks > hooks; });
   require(!next.value().is_open());
 }
 
@@ -310,13 +329,90 @@ static void session_deadlines() {
   require(wedged.reclaimed && elapsed >= 20ms && elapsed < 500ms);
 }
 
+#ifdef WL_TEST_SERIAL
+static std::atomic<uint32_t> received{};
+void serial_echo_on_pulse(serial_echo_node_t *, const pulse_t *msg) {
+  received = msg->sequence;
+}
+static void serial_loopback() {
+  int master, slave;
+  char port[256]{};
+  require(openpty(&master, &slave, port, nullptr, nullptr) == 0);
+  termios attributes{};
+  require(tcgetattr(slave, &attributes) == 0);
+  cfmakeraw(&attributes);
+  require(tcsetattr(slave, TCSANOW, &attributes) == 0);
+  close(slave);
+  wirelink::EndpointFactory factory{
+    [](uint32_t id, wl_transport_t *transport, wl_node_t **out) {
+      auto node = std::make_unique<serial_echo_node_t>();
+      auto err = serial_echo_bind_instance(node.get(), id, transport);
+      if (err == WL_OK) *out = &node.release()->node;
+      return err;
+    },
+    [](wl_node_t *node) noexcept { delete reinterpret_cast<serial_echo_node_t *>(node); }
+  };
+  auto result = wirelink::connect_serial({port}, factory);
+  require(result);
+  require(result.value().run([](wl_node_t *node, uint32_t) {
+    pulse_t pulse{42};
+    return serial_echo_send_pulse(reinterpret_cast<serial_echo_node_t *>(node), &pulse);
+  }) == WL_OK);
+  uint8_t wire[64];
+  size_t n = 0;
+  do {
+    pollfd fd{master, POLLIN, 0};
+    require(poll(&fd, 1, 1000) == 1 && n < sizeof(wire));
+    require(read(master, wire + n, 1) == 1);
+  } while (wire[n++] != 0);
+  require(write(master, wire, n) == ssize_t(n));
+  until(std::chrono::steady_clock::now() + 1s, [] { return received == 42; });
+  result.value().close();
+  close(master);
+  for (const wirelink::SerialOptions &invalid : {wirelink::SerialOptions{}, {port, 0}, {std::string("a\0b", 3)}})
+    require(wirelink::connect_serial(invalid, factory).error().kind == wirelink::ErrorKind::invalid_argument);
+}
+#endif
+#ifdef WL_TEST_USB
+static void usb_errors() {
+  const wirelink::EndpointFactory factory{create, destroy};
+  auto invalid = [&](wirelink::UsbBulkOptions options) {
+    auto result = wirelink::connect_usb_bulk(options, factory);
+    require(!result && result.error().kind == wirelink::ErrorKind::invalid_argument);
+  };
+  invalid({.vid = 0});
+  invalid({.pid = 0});
+  invalid({.endpoint_in = 1});
+  invalid({.endpoint_out = 0});
+  invalid({.endpoint_out = 0x81});
+  auto missing = wirelink::connect_usb_bulk({.vid = 0xffff, .pid = 0xffff,
+      .serial_number = "wirelink-test-absent"}, factory);
+  require(!missing && missing.error().kind == wirelink::ErrorKind::transport);
+}
+#endif
 int main() {
+#ifdef WL_TEST_SERIAL
+  serial_loopback();
+#endif
+#ifdef WL_TEST_USB
+  usb_errors();
+#endif
+  require(wirelink::Result<void>());
+  wirelink::Result<void> failed(wirelink::Error::local(WL_ERR_INVALID_ARG));
+  require(!failed && failed.error().kind == wirelink::ErrorKind::invalid_argument);
   graceful_reconnect();
   crash_takeover();
   session_deadlines();
   {
     Server server(true);
     auto client = connect(server);
+    require(client.run([&](wl_node_t *outer, uint32_t) {
+      require(client.on_owner_thread());
+      return client.run([&](wl_node_t *inner, uint32_t) {
+        require(inner == outer && inner != nullptr && client.on_owner_thread());
+        return WL_ERR_BUSY;
+      });
+    }) == WL_ERR_BUSY);
     std::vector<std::shared_ptr<Call>> calls;
     for (int32_t i = 1; i <= 4; ++i) {
       auto call = std::make_shared<Call>(i);
@@ -344,6 +440,8 @@ int main() {
         result.error().completion.status == WL_ERR_TIMEOUT);
     require(client.submit(rejected, 1000) == WL_ERR_INVALID_STATE);
     client.close();
+    require(local_closes.load() != 0);
+    require(client.run([](wl_node_t *, uint32_t) { return WL_OK; }) == WL_ERR_NOT_INITIALIZED);
     require(calls[0]->result().value() == 1 && !client.is_open());
   }
   {

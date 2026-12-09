@@ -10,6 +10,7 @@ namespace device {
 class Client {
 public:
   static wirelink::Result<Client> connect(const wirelink::UdpOptions& options);
+  static wirelink::Result<Client> connect(wirelink::TransportOptions options);
   Client(Client&&) noexcept = default;
   Client& operator=(Client&&) noexcept = default;
   Client(const Client&) = delete;
@@ -29,6 +30,7 @@ public:
   std::uint16_t local_port() const noexcept { return session_.local_port(); }
 private:
   explicit Client(wirelink::Session session) : session_(std::move(session)) {}
+  static wirelink::Result<Client> from_session(wirelink::Result<wirelink::Session>);
   wirelink::Session session_;
 };
 } // namespace device

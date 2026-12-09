@@ -29,7 +29,9 @@ public:
   // Binding alone does not transfer ownership: the caller owns the endpoint
   // until start succeeds, and must keep all storage alive through stop/join.
   wl_err_t initialize(wl_node_t &, wl_clock_t = monotonic_clock());
-  wl_err_t start();
+  // Optional owner-thread notification after admissions stop, including I/O failure.
+  using StopHook = void (*)(wl_node_t *) noexcept;
+  wl_err_t start(StopHook on_stop = nullptr);
   // Success owns one command, whose work or shutdown rejection runs on owner.
   // Functions must not throw, block or call stop. Core admission is separate.
   wl_err_t post(Work, Reject = {});
@@ -46,7 +48,7 @@ private:
   void wake_locked() noexcept;
   bool stopping() const noexcept;
   bool commands(bool reject);
-  void run() noexcept;
+  void run(StopHook) noexcept;
   uint32_t now() const noexcept { return clock_.now_ms(clock_.user_data); }
   wl_node_t *node_{};
   wl_transport_t *waitable_{};

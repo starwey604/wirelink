@@ -1,6 +1,7 @@
 {
   "format": "wirelink-sdk-v1",
-  "binding_api": 3,
+  "transport": "udp",
+  "binding_api": 4,
   "namespace": "device",
   "python_package": "device_sdk",
   "distribution": "wirelink-device-sdk",

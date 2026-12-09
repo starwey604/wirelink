@@ -3,6 +3,7 @@
 #define WIRELINK_CPP_RESULT_HPP
 
 #include <wirelink/endpoint.h>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -74,6 +75,16 @@ public:
 
 private:
   std::variant<T, Error> value_;
+};
+
+template<> class [[nodiscard]] Result<void> {
+public:
+  Result() = default;
+  Result(Error error) : error_(std::move(error)) {}
+  explicit operator bool() const noexcept { return !error_; }
+  const Error& error() const { return *error_; }
+private:
+  std::optional<Error> error_{};
 };
 
 } // namespace wirelink
