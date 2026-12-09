@@ -26,11 +26,6 @@ jobs:
       - uses: ./.github/actions/setup-wlc
         with:
           ref: ${{ inputs.wlc_ref }}
-      - uses: actions/checkout@v5
-        with:
-          repository: chriskohlhoff/asio
-          ref: bbecff21a23b97c34641f0f1f08b28c91b9c77cf
-          path: .tools/asio
       - name: Configure current product and optional wrappers
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -129,11 +124,6 @@ jobs:
       - uses: ./.github/actions/setup-wlc
         with:
           ref: ${{ inputs.wlc_ref }}
-      - uses: actions/checkout@v5
-        with:
-          repository: chriskohlhoff/asio
-          ref: bbecff21a23b97c34641f0f1f08b28c91b9c77cf
-          path: .tools/asio
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug

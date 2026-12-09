@@ -43,7 +43,7 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
 
 <Tabs>
   <TabItem label="1. 单角色主机目标 (NODE)">
-    在启用了 C 和 CXX 的主机工程中，使用 `NODE <name>` 指定本端角色：
+    在只启用 C 的主机 UDP 工程中，使用 `NODE <name>` 指定本端角色：
 
     ```cmake
     find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)
@@ -87,12 +87,12 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
 cmake -S . -B build/host -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc
 ```
 
-在默认顶层构建中（`WIRELINK_BUILD_EXAMPLES=ON`），CMake 会自动检测本地可用的 `wlc` 与独立版 Asio 头文件，按需启用双进程 UDP 示例与相关测试，不再需要手动组合多个中间开关。常用顶层选项如下：
+在主机原生的默认顶层构建中（`WIRELINK_BUILD_EXAMPLES=ON`），CMake 会自动检测本地可用的 `wlc`，按需启用双进程 UDP 示例与相关测试，不再需要手动组合多个中间开关。常用顶层选项如下：
 
 | 选项 | 默认值 | 说明 |
 | :--- | :---: | :--- |
 | `WIRELINK_BUILD_EXAMPLES` | 顶层 `ON` | 按当前可用依赖自动构建对应示例（依赖缺失时输出清晰状态提示） |
-| `WIRELINK_BUILD_UDP_ADAPTER` | `OFF` | 显式要求构建 `Wirelink::udp`（缺少独立版 Asio 时报错） |
+| `WIRELINK_BUILD_UDP_ADAPTER` | `OFF` | 显式要求构建 `Wirelink::udp`（仅需 C11 编译器和系统套接字） |
 | `WIRELINK_BUILD_ASTRIAL_ADAPTER` / `WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` | `OFF` | 分别构建主机串口组件 `serial` 和 USB 组件 `usb` |
 | `WIRELINK_BUILD_CPP_BINDINGS` | `OFF` | 构建 C++20 `Session` 绑定（自动启用宿主运行时与 UDP 适配器） |
 | `WIRELINK_BUILD_BENCHMARKS` | `OFF` | 按可用依赖构建性能与体积基准目标 |

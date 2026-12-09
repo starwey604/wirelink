@@ -26,11 +26,6 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with:
-          repository: chriskohlhoff/asio
-          ref: bbecff21a23b97c34641f0f1f08b28c91b9c77cf
-          path: .tools/asio
       - uses: ./.github/actions/setup-wlc
         with:
           ref: ${{ inputs.wlc_ref }}
@@ -58,12 +53,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Check out standalone Asio
-        uses: actions/checkout@v5
-        with:
-          repository: chriskohlhoff/asio
-          ref: bbecff21a23b97c34641f0f1f08b28c91b9c77cf
-          path: .tools/asio
       - name: Build dependencies
         run: python -m pip install build "nanobind>=3.0,<4" "scikit-build-core>=1.0,<2" pytest
       - uses: ./.github/actions/setup-wlc

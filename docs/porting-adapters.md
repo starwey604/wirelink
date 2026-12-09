@@ -214,7 +214,7 @@ wl_spi_config_t cfg = {
 
 ## 三、Host / RTOS 事件循环
 
-桌面 UDP 程序包含 `<wirelink/udp.h>` 并链接 `Wirelink::udp`。CMake 工程启用 C 和 CXX，应用源文件按 C11 编译，由 C++ 链接器链接 Asio 库。
+桌面 UDP 程序包含 `<wirelink/udp.h>` 并链接 `Wirelink::udp`。在只启用 C 的 CMake 工程中，用 `find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)` 加载适配器即可。
 
 调用 `wl_udp_open(&udp, &config, &os_error)` 绑定套接字，再通过 `<node>_bind(&self, wl_udp_transport(udp))` 启动节点 I/O。默认收发上限来自所绑定的节点。owner 在 `wl_node_step` 后重新采时，再调用 `wl_node_wait`；节点关闭成功后调用 `wl_udp_close`。以下循环来自 [Host UDP 示例](../examples/05_zephyr_udp/)。
 
@@ -249,4 +249,4 @@ while (example_running()) {
 
 简化 RPC 从下一次 owner step 才开始超时；`_ex` 和 SDK 使用显式时刻，排队时间计入预算。恢复可写、RX 到达、关闭或未挂表调用都应能唤醒 owner，不应依赖固定周期轮询。
 
-现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB CDC-ACM、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[Asio UDP](../adapters/asio_udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。
+现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB CDC-ACM、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[主机 UDP](../adapters/udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。

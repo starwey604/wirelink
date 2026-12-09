@@ -5,10 +5,10 @@ building, testing and extending the example; [README.md](README.md) is generated
 from WLC's SDK template. The Python distribution is `wirelink-calculator-sdk`,
 imported as `calculator_sdk`.
 
-Use WLC and Wirelink with codegen contract **1** and binding source API **3**.
+Use WLC and Wirelink with codegen contract **1** and binding source API **4**.
 This example's package version is **0.0.99**.
-Run shell commands from the Wirelink root. SDK authors need C11/C++20 compilers,
-CMake 3.21+ and standalone Asio headers; Python builds need Python 3.10+ with
+Run shell commands from the Wirelink root. SDK authors need C11/C++20 compilers and
+CMake 3.21+; Python builds need Python 3.10+ with
 its development headers.
 
 ## Install native prerequisites
@@ -20,8 +20,7 @@ cmake -S . -B /tmp/wirelink-sdk-core \
   -DCMAKE_INSTALL_LIBDIR=lib \
   -DBUILD_SHARED_LIBS=OFF \
   -DWIRELINK_BUILD_CPP_BINDINGS=ON \
-  -DWIRELINK_BUILD_EXAMPLES=OFF \
-  -DWIRELINK_ASIO_INCLUDE_DIR=/absolute/path/to/asio/include
+  -DWIRELINK_BUILD_EXAMPLES=OFF
 cmake --build /tmp/wirelink-sdk-core --config Release --parallel
 cmake --install /tmp/wirelink-sdk-core --config Release
 ```
@@ -69,7 +68,7 @@ python3 -m venv /tmp/wirelink-sdk-venv
 
 On Windows use the venv's `Scripts/python.exe` and absolute paths appropriate to
 your machine. A source package includes generated C and needs no WLC/Rust checkout;
-its build still needs the matching installed Wirelink/Asio development package.
+its build still needs the matching installed Wirelink development package.
 Build isolation supplies Python build dependencies, not native Wirelink libraries.
 A wheel privately links native static code and needs a matching CPython/platform
 at runtime, without a compiler or runtime Python dependencies.
@@ -195,7 +194,7 @@ Rebuild matching WLC after modifying templates, then regenerate:
 ```sh
 /absolute/path/to/matching-wlc sdk examples/06_bindings/schema/calculator.wl \
   --out-dir examples/06_bindings --name calculator --package-version 0.0.99 --overwrite
-python3 tests/package/check_generated_sdks.py --wlc /absolute/path/to/matching-wlc
+git diff -- examples/06_bindings
 ```
 
 The schema matches `examples/01_rpc`; without a `node` declaration, `wlc sdk`

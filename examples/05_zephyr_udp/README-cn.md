@@ -4,7 +4,7 @@
 
 C 业务与 Zephyr peer 共用 `udp_demo.wl`。`udp_client` 发起 Add 并接收 telemetry，`udp_server` 处理 Add 并发送 telemetry。每个程序只生成自己的节点。native 封装直接保留 UDP 包边界。
 
-CMake 找到独立版 Asio 头文件和生成契约为 1 的 WLC 后，默认构建两个 UDP 程序。
+主机原生构建找到生成契约为 1 的 WLC 后，默认编译两个 UDP 程序。
 
 ```sh
 cmake -S . -B build/udp

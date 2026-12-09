@@ -7,7 +7,7 @@ sidebar:
 
 import { Steps, FileTree, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-在本地跑通 Wirelink 只需要满足一个核心条件：一台安装了 **CMake 3.21+** 和 **ISO C11 编译器**（GCC、Clang 或 MSVC）的机器。构建协议编译器 `wlc` 额外需要 **Rust / Cargo**；如果需要编译桌面 UDP 示例，则再准备一份独立版 Asio 头文件。
+在本地跑通 Wirelink 只需要满足一个核心条件：一台安装了 **CMake 3.21+** 和 **ISO C11 编译器**（GCC、Clang 或 MSVC）的机器。构建协议编译器 `wlc` 额外需要 **Rust / Cargo**。
 
 ---
 
@@ -18,7 +18,7 @@ import { Steps, FileTree, Aside, Tabs, TabItem } from '@astrojs/starlight/compon
 ```sh
 git clone https://github.com/starwey604/wirelink.git
 cd wirelink
-cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build/core --parallel
 ./build/core/examples/wirelink_bare_metal_loopback
 ```
@@ -69,10 +69,10 @@ cmake --build build/core --parallel
      - telemetry_manifest.json 契约版本与帧长上限元数据
    </FileTree>
 
-4. 安装独立版 Asio 后重新配置工程，CMake 会自动识别本地 `wlc` 与 Asio 并编译双进程教程目标（若 Asio 位于自定义路径，追加 `-DWIRELINK_ASIO_INCLUDE_DIR=/path/to/asio/include`）：
+4. 重新配置工程，让 CMake 找到刚构建的 `wlc`，然后编译两个 UDP 教程程序：
 
    ```sh
-   cmake -S . -B build/examples -DCMAKE_BUILD_TYPE=Release
+   cmake -S . -B build/examples -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
    cmake --build build/examples --target telemetry_subscriber telemetry_publisher
    ```
 

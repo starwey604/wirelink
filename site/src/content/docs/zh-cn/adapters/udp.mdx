@@ -13,7 +13,7 @@ UDP 数据报天然带有包边界，既可以用于局域网内的设备调试�
 
 ## 一、 主机端适配器：`Wirelink::udp`（`<wirelink/udp.h>`）
 
-在启用 C 与 CXX 的主机 CMake 工程中，传入 `TRANSPORT udp` 即可自动链接 `Wirelink::udp`：
+在只启用 C 的主机 CMake 工程中，传入 `TRANSPORT udp` 即可自动链接 `Wirelink::udp`：
 
 ```cmake
 find_package(Wirelink CONFIG REQUIRED COMPONENTS udp)

@@ -101,6 +101,30 @@ static void receive_tag(Peer &to, uint8_t tag) {
   assert(wl_packet_rx_release(port, &borrow) == WL_OK);
 }
 
+static void ipv6_peers() {
+  wl_udp_config_t config{};
+  config.peer_address = "::1";
+  config.peer_port = 7;
+  wl_udp_t *bad = nullptr;
+  int os_error = -1;
+  // The default bind is IPv4, even if the configured peer is IPv6.
+  assert(wl_udp_open(&bad, &config, &os_error) == WL_ERR_INVALID_ARG && !bad && os_error == 0);
+  config.bind_address = "::1";
+  config.peer_address = nullptr;
+  config.peer_port = 0;
+  config.learn_peer = true;
+  Peer listener(config);
+  config.learn_peer = false;
+  config.peer_address = "::1";
+  config.peer_port = wl_udp_local_port(listener.udp);
+  Peer client(config);
+  assert(wl_udp_set_peer(client.udp, "127.0.0.1", config.peer_port) == WL_ERR_INVALID_ARG);
+  send_tag(client, 1);
+  receive_tag(listener, 1);
+  send_tag(listener, 2);
+  receive_tag(client, 2);
+}
+
 static void late_start_and_restart(wl_udp_config_t config) {
   using namespace std::chrono_literals;
   wl_udp_t *reservation = nullptr;
@@ -225,6 +249,7 @@ int main() {
   assert(wl_udp_open(&bad, &config, nullptr) == WL_ERR_INVALID_ARG && !bad);
   config.peer_address = nullptr;
   config.peer_port = 0;
+  ipv6_peers();
   late_start_and_restart(config);
   peer_selection(config);
   session_peers(config, false, false);

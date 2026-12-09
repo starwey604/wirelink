@@ -3,7 +3,7 @@
 [中文](README-cn.md).
 
 This is a deterministic scheduling check, not a CPU benchmark. It needs the
-current host component, with no WLC, Asio, Google Benchmark or hardware:
+current host component, with no WLC, Google Benchmark or hardware:
 
 ```sh
 cmake -S . -B build/owner-pass -DCMAKE_BUILD_TYPE=Release \

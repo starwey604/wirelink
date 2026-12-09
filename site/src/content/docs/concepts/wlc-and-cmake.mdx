@@ -13,7 +13,7 @@ add_executable(reader main.cpp)
 wirelink_target_schema(reader device.wl NODE reader TRANSPORT serial)
 ```
 
-Declare C and CXX as project languages for host adapters. For an installed serial or USB adapter, provide its backend before `find_package`: Wirelink maps `astrial` to `WirelinkBackend::serial` and `astrial_usb` to `WirelinkBackend::usb`, or accepts those backend aliases directly.
+UDP and SPI work in C-only projects. Declare both C and CXX for serial or USB. For an installed serial or USB adapter, provide its backend before `find_package`: Wirelink maps `astrial` to `WirelinkBackend::serial` and `astrial_usb` to `WirelinkBackend::usb`, or accepts those backend aliases directly.
 
 | `TRANSPORT` | Host target | Generation default |
 | --- | --- | --- |
