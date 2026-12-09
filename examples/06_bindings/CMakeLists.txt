@@ -30,7 +30,12 @@ target_include_directories(calculator_client PUBLIC
   PRIVATE generated)
 target_link_libraries(calculator_client PUBLIC Wirelink::cpp_host PRIVATE Wirelink::platform)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/wlc-sdk-build.json"
-  "{\n  \"format\": \"wirelink-sdk-build-v3\",\n  \"namespace\": \"calculator\",\n  \"endpoint_contract\": 1\n}\n")
+  [=[{
+  "format": "wirelink-sdk-build-v3",
+  "namespace": "calculator",
+  "endpoint_contract": 1
+}
+]=])
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/wlc-sdk-build.json"
   DESTINATION ${CMAKE_INSTALL_DATADIR}/calculator COMPONENT development)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

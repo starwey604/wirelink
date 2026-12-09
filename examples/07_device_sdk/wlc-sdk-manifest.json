@@ -20,40 +20,189 @@
     "SETTINGS_CODEC_FORMAT": "schema-v1"
   },
   "bounded_fields": [
-    {"message": "Settings", "message_id": 3, "field": "label", "field_number": 1, "kind": "string", "max_length": 12},
-    {"message": "Settings", "message_id": 3, "field": "token", "field_number": 4, "kind": "bytes", "max_length": 8},
-    {"message": "Settings", "message_id": 3, "field": "class", "field_number": 9, "kind": "string", "max_length": 8},
-    {"message": "InfoResponse", "message_id": 4, "field": "name", "field_number": 1, "kind": "string", "max_length": 32},
-    {"message": "ConfigureRequest", "message_id": 5, "field": "opaque", "field_number": 2, "kind": "bytes", "max_length": 4},
-    {"message": "ConfigureResponse", "message_id": 6, "field": "opaque", "field_number": 2, "kind": "bytes", "max_length": 4},
-    {"message": "Numbers", "message_id": 7, "field": "text", "field_number": 18, "kind": "string", "max_length": 16}
+    {
+      "message": "Settings",
+      "message_id": 3,
+      "field": "label",
+      "field_number": 1,
+      "kind": "string",
+      "max_length": 12
+    },
+    {
+      "message": "Settings",
+      "message_id": 3,
+      "field": "token",
+      "field_number": 4,
+      "kind": "bytes",
+      "max_length": 8
+    },
+    {
+      "message": "Settings",
+      "message_id": 3,
+      "field": "class",
+      "field_number": 9,
+      "kind": "string",
+      "max_length": 8
+    },
+    {
+      "message": "InfoResponse",
+      "message_id": 4,
+      "field": "name",
+      "field_number": 1,
+      "kind": "string",
+      "max_length": 32
+    },
+    {
+      "message": "ConfigureRequest",
+      "message_id": 5,
+      "field": "opaque",
+      "field_number": 2,
+      "kind": "bytes",
+      "max_length": 4
+    },
+    {
+      "message": "ConfigureResponse",
+      "message_id": 6,
+      "field": "opaque",
+      "field_number": 2,
+      "kind": "bytes",
+      "max_length": 4
+    },
+    {
+      "message": "Numbers",
+      "message_id": 7,
+      "field": "text",
+      "field_number": 18,
+      "kind": "string",
+      "max_length": 16
+    }
   ],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "CMakeLists.txt", "size": 4293, "digest": "0xa433ed42edc7ea9f"},
-    {"path": "LICENSE", "size": 11358, "digest": "0x836c8ab0c6468568"},
-    {"path": "README.md", "size": 7086, "digest": "0xc5d1565809dce9c8"},
-    {"path": "cmake/DeviceSdkConfig.cmake.in", "size": 199, "digest": "0x948906da5d77756c"},
-    {"path": "generated/device.c", "size": 45734, "digest": "0xfe1b64b0fce9191d"},
-    {"path": "generated/device.h", "size": 10259, "digest": "0xe5348cda54ecc65f"},
-    {"path": "generated/device_manifest.json", "size": 1979, "digest": "0x3cf3caf60789466f"},
-    {"path": "include/device/client.hpp", "size": 1711, "digest": "0xa9d4a75828b566bb"},
-    {"path": "include/device/types.hpp", "size": 2289, "digest": "0xbee0065f78a4a94a"},
-    {"path": "licenses/nanobind.txt", "size": 1521, "digest": "0x6c74387e9376966e"},
-    {"path": "licenses/robin_map.txt", "size": 1103, "digest": "0xdef0f3a5dcec4200"},
-    {"path": "licenses/wirelink.txt", "size": 728, "digest": "0x6ac63ae4ccdeb60b"},
-    {"path": "pyproject.toml", "size": 923, "digest": "0xaea2ddf6f2b91474"},
-    {"path": "python/device_sdk/__init__.py", "size": 16369, "digest": "0xd4c5a4b0aed86c1e"},
-    {"path": "python/device_sdk/_native.pyi", "size": 1769, "digest": "0xca6bf443933e6a82"},
-    {"path": "python/device_sdk/_runtime.py", "size": 13516, "digest": "0xf0349fe9b8932b57"},
-    {"path": "python/device_sdk/py.typed", "size": 0, "digest": "0xa1f8421f6c314f15"},
-    {"path": "src/client.cpp", "size": 4552, "digest": "0x130c775fc90d80f5"},
-    {"path": "src/endpoint.c", "size": 1730, "digest": "0xbe7a2eb4d9c5d50e"},
-    {"path": "src/endpoint.h", "size": 584, "digest": "0x57b10d48a65126e1"},
-    {"path": "src/native.hpp", "size": 369, "digest": "0x76f9a7af9db228a8"},
-    {"path": "src/python.cpp", "size": 13499, "digest": "0x3673137a875d7124"},
-    {"path": "src/values.hpp", "size": 9248, "digest": "0x6b751cc362596bad"},
-    {"path": "wlc-sdk-info.json", "size": 199, "digest": "0x36cfec8534f407e8"},
-    {"path": "wlc-sdk-name.txt", "size": 7, "digest": "0xb2a4fa33b5d9710b"}
+    {
+      "path": "CMakeLists.txt",
+      "size": 4282,
+      "digest": "0x9a4b8549274f955d"
+    },
+    {
+      "path": "LICENSE",
+      "size": 11358,
+      "digest": "0x836c8ab0c6468568"
+    },
+    {
+      "path": "README.md",
+      "size": 7086,
+      "digest": "0xc5d1565809dce9c8"
+    },
+    {
+      "path": "cmake/DeviceSdkConfig.cmake.in",
+      "size": 199,
+      "digest": "0x948906da5d77756c"
+    },
+    {
+      "path": "generated/device.c",
+      "size": 45734,
+      "digest": "0xfe1b64b0fce9191d"
+    },
+    {
+      "path": "generated/device.h",
+      "size": 10259,
+      "digest": "0xe5348cda54ecc65f"
+    },
+    {
+      "path": "generated/device_manifest.json",
+      "size": 2437,
+      "digest": "0xc366f9c1afd3a309"
+    },
+    {
+      "path": "include/device/client.hpp",
+      "size": 1711,
+      "digest": "0xa9d4a75828b566bb"
+    },
+    {
+      "path": "include/device/types.hpp",
+      "size": 2289,
+      "digest": "0xbee0065f78a4a94a"
+    },
+    {
+      "path": "licenses/nanobind.txt",
+      "size": 1521,
+      "digest": "0x6c74387e9376966e"
+    },
+    {
+      "path": "licenses/robin_map.txt",
+      "size": 1103,
+      "digest": "0xdef0f3a5dcec4200"
+    },
+    {
+      "path": "licenses/wirelink.txt",
+      "size": 728,
+      "digest": "0x6ac63ae4ccdeb60b"
+    },
+    {
+      "path": "pyproject.toml",
+      "size": 923,
+      "digest": "0xaea2ddf6f2b91474"
+    },
+    {
+      "path": "python/device_sdk/__init__.py",
+      "size": 16369,
+      "digest": "0xd4c5a4b0aed86c1e"
+    },
+    {
+      "path": "python/device_sdk/_native.pyi",
+      "size": 1769,
+      "digest": "0xca6bf443933e6a82"
+    },
+    {
+      "path": "python/device_sdk/_runtime.py",
+      "size": 13516,
+      "digest": "0xf0349fe9b8932b57"
+    },
+    {
+      "path": "python/device_sdk/py.typed",
+      "size": 0,
+      "digest": "0xa1f8421f6c314f15"
+    },
+    {
+      "path": "src/client.cpp",
+      "size": 4552,
+      "digest": "0x130c775fc90d80f5"
+    },
+    {
+      "path": "src/endpoint.c",
+      "size": 1730,
+      "digest": "0xbe7a2eb4d9c5d50e"
+    },
+    {
+      "path": "src/endpoint.h",
+      "size": 584,
+      "digest": "0x57b10d48a65126e1"
+    },
+    {
+      "path": "src/native.hpp",
+      "size": 369,
+      "digest": "0x76f9a7af9db228a8"
+    },
+    {
+      "path": "src/python.cpp",
+      "size": 13499,
+      "digest": "0x3673137a875d7124"
+    },
+    {
+      "path": "src/values.hpp",
+      "size": 9248,
+      "digest": "0x6b751cc362596bad"
+    },
+    {
+      "path": "wlc-sdk-info.json",
+      "size": 199,
+      "digest": "0x36cfec8534f407e8"
+    },
+    {
+      "path": "wlc-sdk-name.txt",
+      "size": 7,
+      "digest": "0xb2a4fa33b5d9710b"
+    }
   ]
 }

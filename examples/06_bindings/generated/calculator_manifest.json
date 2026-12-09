@@ -15,13 +15,35 @@
     "ADD_REQUEST_CODEC_FORMAT": "schema-v1",
     "ADD_RESPONSE_CODEC_FORMAT": "schema-v1"
   },
-  "bounded_fields": [
-  ],
+  "bounded_fields": [],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "calculator.c", "size": 16140, "digest": "0x07c0092895bfff44"},
-    {"path": "calculator.h", "size": 3584, "digest": "0xf20ddd8f28aa7607"}
+    {
+      "path": "calculator.c",
+      "size": 16140,
+      "digest": "0x07c0092895bfff44"
+    },
+    {
+      "path": "calculator.h",
+      "size": 3584,
+      "digest": "0xf20ddd8f28aa7607"
+    }
+  ],
+  "nodes": [
+    {
+      "name": "calculator",
+      "framing": "native",
+      "handlers": "static",
+      "timeout_ms": 500,
+      "rx_slots": 2,
+      "rx_unit_size": 19,
+      "request_frame_capacity": 24,
+      "reply_frame_capacity": 0,
+      "message_frame_capacity": 0,
+      "rx_frame_capacity": 18,
+      "tx_frame_capacity": 24,
+      "rx_wire_capacity": 18,
+      "tx_wire_capacity": 24
+    }
   ]
-,
-  "nodes": [{"name":"calculator","framing":"native","handlers":"static","timeout_ms":500,"rx_slots":2,"rx_unit_size":19,"request_frame_capacity":24,"reply_frame_capacity":0,"message_frame_capacity":0,"rx_frame_capacity":18,"tx_frame_capacity":24,"rx_wire_capacity":18,"tx_wire_capacity":24}]
 }

@@ -1,5 +1,9 @@
 # Release notes
 
+- CMake uses `wlc inspect` to resolve imports and framing libraries at configure
+  time. Use a matching compiler with this subcommand. Generated C, headers and
+  provenance manifests are written only at build time.
+
 - The host UDP adapter now builds and links as C11 against system sockets.
   C-only projects can load `Wirelink::udp` without C++, Threads or standalone
   Asio. The public `<wirelink/udp.h>` API and ABI are unchanged.
