@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+mainmenu "Wirelink USB-to-FDCAN debugger"
+
+config UHC_DRIVER
+  default y if DT_HAS_ZEPHYR_UHC_VIRTUAL_ENABLED
+
+source "Kconfig.zephyr"

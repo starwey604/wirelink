@@ -1,5 +1,13 @@
 # Release notes
 
+- Add the FRDM-MCXN947 USB-to-FDCAN debugger sample. Configure
+  FlexCAN, send batches and stream timestamped capture over vendor bulk or
+  CDC-ACM using the generated host SDK. Closing the session stops capture.
+
+- C++ host sessions support serial and USB bulk through the optional
+  `Wirelink::cpp_serial` and `Wirelink::cpp_usb` components. Use `Session::run`
+  for owner-thread sends; endpoint close hooks wake receivers on disconnect.
+
 - Zephyr UDP servers can use `learn-peer` to accept one session client at a time
   and release its address on teardown. Interface-down events wake the owner and
   close the session. Explicit peers, including those set by `wl_zephyr_udp_set_peer`,

@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "boards/frdm_mcxn947_mcxn947_cpu0.overlay"
+
+&zephyr_udc0 {
+  cdc_acm_uart0: cdc-acm { compatible = "zephyr,cdc-acm-uart"; };
+};
+
+&wl_link {
+  compatible = "wirelink,usb-cdc";
+  uart = <&cdc_acm_uart0>;
+  require-dtr;
+};

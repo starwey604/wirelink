@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/ {
+  aliases { fdcan-bus = &flexcan0; };
+  wl_link: wirelink-usb {
+    compatible = "wirelink,usb-bulk";
+    udc = <&zephyr_udc0>;
+    product = "Wirelink FDCAN Debugger";
+  };
+};

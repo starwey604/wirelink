@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+sample:
+  name: Wirelink USB-to-FDCAN debugger
+tests:
+  sample.wirelink.usb_fdcan_debugger.test:
+    harness: ztest
+    tags: [wirelink, can, usb]
+    extra_conf_files: [test.conf]
+    platform_allow: [native_sim, native_sim/native/64]
+  sample.wirelink.usb_fdcan_debugger.build:
+    build_only: true
+    tags: [wirelink, can, usb]
+    platform_allow: [native_sim, native_sim/native/64, frdm_mcxn947/mcxn947/cpu0]
