@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/zephyr/uart_irq.h"
+#include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include "wirelink/zephyr/detail/uart.h"
 #include <errno.h>
@@ -7,6 +8,7 @@
 #include <string.h>
 #include <zephyr/drivers/uart.h>
 
+static wl_zephyr_cb_table_t bindings;
 static const wl_transport_ops_t transport_ops;
 
 #ifndef WL_ZEPHYR_UART_IRQ_HOT_CODE
@@ -16,17 +18,6 @@ static const wl_transport_ops_t transport_ops;
 enum { INITIALIZED, STARTED, RX_PAUSED, TX_ACTIVE };
 enum { TX_NONE, TX_CONSUMED, TX_FAILED };
 enum { IRQ_PROGRESS = 1U, IRQ_NOTIFY = 2U };
-/* Stable callback bindings survive adapter storage. A callback already
- * dispatched by the driver takes this lock before dereferencing an adapter.
- * Stop removes its binding under the same lock, covering SMP and late IRQs. */
-#define UART_BINDINGS 8U
-static struct k_spinlock callback_lock;
-static struct {
-  wl_zephyr_uart_irq_t *adapter;
-  uintptr_t generation;
-} bindings[UART_BINDINGS];
-static uintptr_t next_generation = UART_BINDINGS;
-
 #if defined(CONFIG_WIRELINK_ZEPHYR_UART_IRQ_NOTIFICATION_DIAGNOSTICS)
 #define NOTE(adapter, field) ((void)atomic_inc(&(adapter)->field))
 #else
@@ -44,9 +35,9 @@ wl_packet_submit_t wl_zephyr_uart_irq_submit(void *context, const uint8_t *data,
   wl_zephyr_uart_irq_t *adapter = context;
   if (data == NULL || length == 0U || !atomic_test_bit(&adapter->flags, STARTED))
     return WL_PACKET_FAILED;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   if (atomic_test_and_set_bit(&adapter->flags, TX_ACTIVE)) {
-    k_spin_unlock(&callback_lock, key);
+    k_spin_unlock(&bindings.lock, key);
     return WL_PACKET_BUSY;
   }
   adapter->tx_data = data;
@@ -55,7 +46,7 @@ wl_packet_submit_t wl_zephyr_uart_irq_submit(void *context, const uint8_t *data,
   adapter->tx_token = token;
   atomic_set(&adapter->tx_completion, TX_NONE);
   adapter->private_uart_api->irq_tx_enable(adapter->uart);
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   return WL_PACKET_STARTED;
 }
 static unsigned WL_ZEPHYR_UART_IRQ_HOT_CODE receive_ready(wl_zephyr_uart_irq_t *adapter) {
@@ -131,13 +122,11 @@ static unsigned WL_ZEPHYR_UART_IRQ_HOT_CODE transmit_ready(wl_zephyr_uart_irq_t 
 }
 static void WL_ZEPHYR_UART_IRQ_HOT_CODE uart_callback(const struct device *device, void *context) {
   (void)device;
-  const uintptr_t generation = (uintptr_t)context;
-  const size_t binding = generation & (UART_BINDINGS - 1U);
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  wl_zephyr_uart_irq_t *adapter = bindings[binding].adapter;
-  if (bindings[binding].generation != generation || adapter == NULL ||
-      !atomic_test_bit(&adapter->flags, STARTED)) {
-    k_spin_unlock(&callback_lock, key);
+  k_spinlock_key_t key;
+  wl_zephyr_uart_irq_t *adapter = wl_zephyr_cb_lock(&bindings, (uintptr_t)context, &key);
+  if (!adapter) return;
+  if (!atomic_test_bit(&adapter->flags, STARTED)) {
+    k_spin_unlock(&bindings.lock, key);
     return;
   }
   const struct uart_driver_api *api = adapter->private_uart_api;
@@ -179,7 +168,7 @@ static void WL_ZEPHYR_UART_IRQ_HOT_CODE uart_callback(const struct device *devic
 #if defined(CONFIG_WIRELINK_ZEPHYR_UART_IRQ_TIMING)
   atomic_add(&adapter->callback_ticks, (atomic_val_t)(k_cycle_get_32() - callback_start));
 #endif
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
 }
 wl_err_t wl_zephyr_uart_irq_probe(const struct device *uart) {
   if (uart == NULL || !device_is_ready(uart)) return WL_ERR_INVALID_ARG;
@@ -202,68 +191,60 @@ static wl_err_t initialize(wl_zephyr_uart_irq_t *adapter,
   wl_err_t available = wl_zephyr_uart_irq_probe(config->uart);
   if (available != WL_OK) return available;
   const struct uart_driver_api *api = DEVICE_API_GET(uart, config->uart);
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  size_t binding = UART_BINDINGS;
-  for (size_t i = 0U; i < UART_BINDINGS; ++i) {
-    if (bindings[i].adapter != NULL && bindings[i].adapter->uart == config->uart) {
-      k_spin_unlock(&callback_lock, key);
-      return WL_ERR_BUSY;
-    }
-    if (bindings[i].adapter == NULL)
-      binding = i;
-  }
-  if (binding == UART_BINDINGS || next_generation > UINTPTR_MAX - UART_BINDINGS) {
-    k_spin_unlock(&callback_lock, key);
-    return WL_ERR_NO_SPACE;
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
+  uint8_t binding;
+  uintptr_t token;
+  wl_err_t claim = wl_zephyr_cb_claim_locked(&bindings, config->uart, adapter, &binding, &token);
+  if (claim != WL_OK) {
+    k_spin_unlock(&bindings.lock, key);
+    return claim;
   }
   memset(adapter, 0, sizeof(*adapter));
   adapter->transport.ops = &transport_ops;
   adapter->config = *config;
   wl_err_t fifo_error = wl_byte_fifo_init(&adapter->fifo, config->fifo_storage, NULL, adapter);
   if (fifo_error != WL_OK) {
-    k_spin_unlock(&callback_lock, key);
+    wl_zephyr_cb_unbind_locked(&bindings, binding);
+    k_spin_unlock(&bindings.lock, key);
     return fifo_error;
   }
   adapter->uart = config->uart;
   adapter->port = info->port;
   adapter->stream = info->stream;
   adapter->private_uart_api = api;
-  adapter->binding = (uint8_t)binding;
+  adapter->binding = binding;
   adapter->wait_for_tx_idle = config->wait_for_tx_idle;
   adapter->drain_check_ms = config->drain_check_ms ? config->drain_check_ms : 1U;
   adapter->notify = config->notify;
   adapter->notify_user_data = config->notify_user_data;
   k_sem_init(&adapter->wake, 0, 1);
-  bindings[binding].generation = next_generation | binding;
-  next_generation += UART_BINDINGS;
-  bindings[binding].adapter = adapter;
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   if (config->baud_rate) {
     wl_err_t err = wl_zephyr_uart_set_baud(config->uart, config->baud_rate);
     if (err != WL_OK) {
-      key = k_spin_lock(&callback_lock);
-      bindings[binding].adapter = NULL;
-      k_spin_unlock(&callback_lock, key);
+      key = k_spin_lock(&bindings.lock);
+      wl_zephyr_cb_unbind_locked(&bindings, binding);
+      k_spin_unlock(&bindings.lock, key);
       return err;
     }
     (void)uart_err_check(config->uart);
     unsigned char stale;
     while (uart_poll_in(config->uart, &stale) == 0) {}
   }
-  api->irq_callback_set(adapter->uart, uart_callback, (void *)bindings[binding].generation);
+  api->irq_callback_set(adapter->uart, uart_callback, (void *)token);
   atomic_set_bit(&adapter->flags, INITIALIZED);
   return WL_OK;
 }
 static wl_err_t start(wl_zephyr_uart_irq_t *adapter) {
   if (adapter == NULL || !atomic_test_bit(&adapter->flags, INITIALIZED))
     return WL_ERR_INVALID_ARG;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   if (!atomic_test_and_set_bit(&adapter->flags, STARTED)) {
     adapter->private_uart_api->irq_rx_enable(adapter->uart);
     if (adapter->private_uart_api->irq_err_enable != NULL)
       adapter->private_uart_api->irq_err_enable(adapter->uart);
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   return WL_OK;
 }
 wl_io_readiness_t WL_ZEPHYR_UART_IRQ_HOT_CODE wl_zephyr_uart_irq_readiness(const void *context,
@@ -294,7 +275,7 @@ int WL_ZEPHYR_UART_IRQ_HOT_CODE wl_zephyr_uart_irq_service(wl_zephyr_uart_irq_t 
   if (k_sem_take(&adapter->wake, K_NO_WAIT) == 0)
     NOTE(adapter, service_acks);
   int result = atomic_set(&adapter->error_pending, 0) ? WL_ERR_IO : WL_OK;
-  k_spinlock_key_t tx_key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t tx_key = k_spin_lock(&bindings.lock);
   atomic_val_t completion = atomic_set(&adapter->tx_completion, TX_NONE);
   wl_packet_token_t consumed_token = adapter->tx_token;
   if (completion != TX_NONE) {
@@ -308,7 +289,7 @@ int WL_ZEPHYR_UART_IRQ_HOT_CODE wl_zephyr_uart_irq_service(wl_zephyr_uart_irq_t 
       atomic_clear_bit(&adapter->flags, TX_ACTIVE);
     }
   }
-  k_spin_unlock(&callback_lock, tx_key);
+  k_spin_unlock(&bindings.lock, tx_key);
   if (completion != TX_NONE) {
     unsigned event = WL_PACKET_TX_ERROR;
     if (completion == TX_CONSUMED) {
@@ -338,21 +319,21 @@ int WL_ZEPHYR_UART_IRQ_HOT_CODE wl_zephyr_uart_irq_service(wl_zephyr_uart_irq_t 
       adapter->drain_due = now_ms + adapter->drain_check_ms;
   }
   if (atomic_test_bit(&adapter->flags, RX_PAUSED) && wl_byte_fifo_has_space(&adapter->fifo)) {
-    k_spinlock_key_t key = k_spin_lock(&callback_lock);
+    k_spinlock_key_t key = k_spin_lock(&bindings.lock);
     if (atomic_test_and_clear_bit(&adapter->flags, RX_PAUSED)) {
       adapter->private_uart_api->irq_rx_enable(adapter->uart);
     }
-    k_spin_unlock(&callback_lock, key);
+    k_spin_unlock(&bindings.lock, key);
     result = WL_OK;
   }
   int input = wl_byte_fifo_to_cobs(&adapter->fifo, adapter->stream, 16U);
   if (!adapter->config.disable_rx_batching) {
     bool batch = adapter->stream->rx_length >= 64U;
     if ((bool)atomic_get(&adapter->batch_active) != batch) {
-      k_spinlock_key_t key = k_spin_lock(&callback_lock);
+      k_spinlock_key_t key = k_spin_lock(&bindings.lock);
       atomic_set(&adapter->batch_active, batch);
       if (!batch) adapter->rx_unnotified = 0U;
-      k_spin_unlock(&callback_lock, key);
+      k_spin_unlock(&bindings.lock, key);
     }
   }
   /* At a completed frame, an empty staging ring can start the next burst
@@ -363,12 +344,12 @@ int WL_ZEPHYR_UART_IRQ_HOT_CODE wl_zephyr_uart_irq_service(wl_zephyr_uart_irq_t 
     wl_byte_fifo_t *f = &adapter->fifo;
     uint32_t read = atomic_load_explicit(&f->read, memory_order_relaxed);
     if (read && read == atomic_load_explicit(&f->write, memory_order_acquire)) {
-      k_spinlock_key_t key = k_spin_lock(&callback_lock);
+      k_spinlock_key_t key = k_spin_lock(&bindings.lock);
       if (read == atomic_load_explicit(&f->write, memory_order_relaxed)) {
         atomic_store_explicit(&f->read, 0U, memory_order_relaxed);
         atomic_store_explicit(&f->write, 0U, memory_order_release);
       }
-      k_spin_unlock(&callback_lock, key);
+      k_spin_unlock(&bindings.lock, key);
     }
   }
   if (input != WL_OK && input != WL_ERR_WOULD_BLOCK)
@@ -401,9 +382,9 @@ void wl_zephyr_uart_irq_notify(void *context) {
 void wl_zephyr_uart_irq_stop(wl_zephyr_uart_irq_t *adapter) {
   if (adapter == NULL || adapter->uart == NULL)
     return;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  if (bindings[adapter->binding].adapter != adapter) {
-    k_spin_unlock(&callback_lock, key);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
+  if (bindings.slots[adapter->binding].adapter != adapter) {
+    k_spin_unlock(&bindings.lock, key);
     return;
   }
   atomic_clear_bit(&adapter->flags, STARTED);
@@ -412,10 +393,9 @@ void wl_zephyr_uart_irq_stop(wl_zephyr_uart_irq_t *adapter) {
   if (adapter->private_uart_api->irq_err_disable != NULL)
     adapter->private_uart_api->irq_err_disable(adapter->uart);
   adapter->private_uart_api->irq_callback_set(adapter->uart, NULL, NULL);
-  if (bindings[adapter->binding].adapter == adapter)
-    bindings[adapter->binding].adapter = NULL;
+  wl_zephyr_cb_unbind_locked(&bindings, adapter->binding);
   adapter->notify = NULL;
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   wl_packet_stop(adapter->port);
   (void)wl_packet_stream_abort_rx(adapter->stream);
   if (atomic_test_and_clear_bit(&adapter->flags, TX_ACTIVE)) {

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/zephyr/usb_cdc.h"
+#include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include "wirelink/endpoint.h"
 #ifdef CONFIG_WIRELINK_ZEPHYR_USB_CDC_DEVICE
@@ -11,18 +12,10 @@
 #include <zephyr/drivers/uart.h>
 
 enum { ACTIVE, RX_PAUSED, RX_RESET, TX_ACTIVE, TX_DONE, LINK_LOST, DTR_HIGH, IO_ERROR };
-#define CDC_BINDINGS 8U
-/* Driver callbacks carry a generation rather than an adapter address. The
- * binding is looked up and used under one lock, including the final wake. */
-static struct k_spinlock callback_lock;
-static struct {
-  wl_zephyr_usb_cdc_t *adapter;
-  uintptr_t generation;
-} bindings[CDC_BINDINGS];
-static uintptr_t next_generation = CDC_BINDINGS;
+static wl_zephyr_cb_table_t bindings;
 static const wl_transport_ops_t transport_ops;
 
-/* Called under callback_lock. Only service publishes the retained packet token. */
+/* Called under bindings.lock. Only service publishes the retained packet token. */
 static void finish_tx(wl_zephyr_usb_cdc_t *a, unsigned event) {
   a->api->irq_tx_disable(a->config.uart);
   a->tx_data = NULL;
@@ -48,9 +41,9 @@ static void link_loss(wl_zephyr_usb_cdc_t *a) {
 }
 
 void wl_zephyr_usb_cdc_notify_link_loss(wl_zephyr_usb_cdc_t *a) {
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   if (a && atomic_test_bit(&a->flags, ACTIVE)) link_loss(a);
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
 }
 
 static void sample_dtr(wl_zephyr_usb_cdc_t *a) {
@@ -74,20 +67,20 @@ static void sample_dtr(wl_zephyr_usb_cdc_t *a) {
 }
 
 void wl_zephyr_usb_cdc_notify_line_state(wl_zephyr_usb_cdc_t *a) {
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   if (a && atomic_test_bit(&a->flags, ACTIVE)) {
     /* CDC-ACM line_ctrl_get reads the driver's cached line state. Sample at
      * the edge, so a close/reopen between two owner steps still loses the link. */
     sample_dtr(a);
     k_sem_give(&a->wake);
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
 }
 
 static wl_packet_submit_t submit(wl_transport_t *transport, const uint8_t *data, size_t n,
                                  wl_packet_token_t token) {
   wl_zephyr_usb_cdc_t *a = (wl_zephyr_usb_cdc_t *)transport;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   wl_packet_submit_t result = WL_PACKET_FAILED;
   if (data && n && atomic_test_bit(&a->flags, ACTIVE) &&
       (!a->config.require_dtr || atomic_test_bit(&a->flags, DTR_HIGH))) {
@@ -101,7 +94,7 @@ static wl_packet_submit_t submit(wl_transport_t *transport, const uint8_t *data,
       result = WL_PACKET_STARTED;
     }
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   return result;
 }
 
@@ -157,11 +150,10 @@ static bool transmit(wl_zephyr_usb_cdc_t *a, bool *wake) {
 }
 
 static void uart_callback(const struct device *uart, void *context) {
-  uintptr_t generation = (uintptr_t)context;
-  size_t slot = generation % CDC_BINDINGS;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  wl_zephyr_usb_cdc_t *a = bindings[slot].adapter;
-  if (a && bindings[slot].generation == generation && atomic_test_bit(&a->flags, ACTIVE)) {
+  k_spinlock_key_t key;
+  wl_zephyr_usb_cdc_t *a = wl_zephyr_cb_lock(&bindings, (uintptr_t)context, &key);
+  if (!a) return;
+  if (atomic_test_bit(&a->flags, ACTIVE)) {
     bool wake = false;
     for (unsigned i = 0; i < 32U; ++i) {
       a->api->irq_update(uart);
@@ -174,7 +166,7 @@ static void uart_callback(const struct device *uart, void *context) {
     }
     if (wake) k_sem_give(&a->wake);
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
 }
 
 static uint32_t poll_delay(const wl_zephyr_usb_cdc_t *a, uint32_t now) {
@@ -198,7 +190,7 @@ static wl_err_t service(wl_transport_t *t, uint32_t now) {
   wl_zephyr_usb_cdc_t *a = (wl_zephyr_usb_cdc_t *)t;
   if (!atomic_test_bit(&a->flags, ACTIVE)) return WL_OK;
   (void)k_sem_take(&a->wake, K_NO_WAIT);
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
   if (a->config.dtr_poll_ms && !poll_delay(a, now)) {
     sample_dtr(a);
     a->last_poll = now;
@@ -222,10 +214,10 @@ static wl_err_t service(wl_transport_t *t, uint32_t now) {
     atomic_clear_bit(&a->flags, RX_PAUSED);
     a->api->irq_rx_enable(a->config.uart);
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   wl_err_t result = completion ? wl_packet_tx_publish(a->port, token, completion) : WL_OK;
   wl_err_t input = wl_byte_fifo_to_cobs(&a->fifo, a->stream, 16U);
-  key = k_spin_lock(&callback_lock);
+  key = k_spin_lock(&bindings.lock);
   if (atomic_test_bit(&a->flags, RX_PAUSED) && !atomic_test_bit(&a->flags, RX_RESET) &&
       wl_byte_fifo_has_space(&a->fifo)) {
     atomic_clear_bit(&a->flags, RX_PAUSED);
@@ -233,7 +225,7 @@ static wl_err_t service(wl_transport_t *t, uint32_t now) {
   }
   /* A disconnect during the pump is a session edge, not a fatal I/O error. */
   if (input == WL_ERR_IO && atomic_test_bit(&a->flags, RX_RESET)) input = WL_OK;
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   if (atomic_test_and_clear_bit(&a->flags, IO_ERROR)) return WL_ERR_IO;
   return result == WL_OK && input != WL_ERR_WOULD_BLOCK ? input : result;
 }
@@ -253,9 +245,9 @@ static wl_err_t wait(wl_transport_t *t, uint32_t ms) {
 
 static wl_err_t stop(wl_transport_t *t) {
   wl_zephyr_usb_cdc_t *a = (wl_zephyr_usb_cdc_t *)t;
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  if (bindings[a->binding].adapter != a) {
-    k_spin_unlock(&callback_lock, key);
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
+  if (bindings.slots[a->binding].adapter != a) {
+    k_spin_unlock(&bindings.lock, key);
     return WL_OK;
   }
   bool stopping = atomic_test_and_clear_bit(&a->flags, ACTIVE);
@@ -267,7 +259,7 @@ static wl_err_t stop(wl_transport_t *t) {
     a->tx_data = NULL;
     pending = atomic_test_and_clear_bit(&a->flags, TX_ACTIVE);
   }
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
   if (stopping) {
     wl_packet_stop(a->port);
     (void)wl_packet_stream_abort_rx(a->stream);
@@ -281,9 +273,9 @@ static wl_err_t stop(wl_transport_t *t) {
   }
 #endif
   /* Keep the UART reserved across a failed USBD disable and close retry. */
-  key = k_spin_lock(&callback_lock);
-  bindings[a->binding].adapter = NULL;
-  k_spin_unlock(&callback_lock, key);
+  key = k_spin_lock(&bindings.lock);
+  wl_zephyr_cb_unbind_locked(&bindings, a->binding);
+  k_spin_unlock(&bindings.lock, key);
   return WL_OK;
 }
 
@@ -301,41 +293,34 @@ static wl_err_t attach(wl_transport_t *t, const wl_transport_attach_t *info) {
       !api->irq_tx_enable || !api->irq_tx_disable || !api->fifo_read || !api->fifo_fill)
     return WL_ERR_NOT_SUPPORTED;
 
-  k_spinlock_key_t key = k_spin_lock(&callback_lock);
-  size_t slot = CDC_BINDINGS;
-  for (size_t i = 0; i < CDC_BINDINGS; ++i) {
-    if (bindings[i].adapter && bindings[i].adapter->config.uart == config.uart) {
-      k_spin_unlock(&callback_lock, key);
-      return WL_ERR_BUSY;
-    }
-    if (!bindings[i].adapter) slot = i;
-  }
-  if (slot == CDC_BINDINGS || next_generation > UINTPTR_MAX - CDC_BINDINGS) {
-    k_spin_unlock(&callback_lock, key);
-    return WL_ERR_NO_SPACE;
+  k_spinlock_key_t key = k_spin_lock(&bindings.lock);
+  uint8_t binding;
+  uintptr_t token;
+  wl_err_t claim = wl_zephyr_cb_claim_locked(&bindings, config.uart, a, &binding, &token);
+  if (claim != WL_OK) {
+    k_spin_unlock(&bindings.lock, key);
+    return claim;
   }
   memset(a, 0, sizeof(*a));
   a->config = config;
   a->transport.ops = &transport_ops;
   wl_err_t err = wl_byte_fifo_init(&a->fifo, config.fifo_storage, NULL, NULL);
   if (err != WL_OK) {
-    k_spin_unlock(&callback_lock, key);
+    wl_zephyr_cb_unbind_locked(&bindings, binding);
+    k_spin_unlock(&bindings.lock, key);
     return err;
   }
   a->api = api;
   a->port = info->port;
   a->stream = info->stream;
   a->session = info->session_role != WL_SESSION_NONE;
-  a->binding = slot;
-  bindings[slot].adapter = a;
-  bindings[slot].generation = next_generation + slot;
-  next_generation += CDC_BINDINGS;
+  a->binding = binding;
   k_sem_init(&a->wake, 0, 1);
-  api->irq_callback_set(config.uart, uart_callback, (void *)bindings[slot].generation);
+  api->irq_callback_set(config.uart, uart_callback, (void *)token);
   atomic_set_bit(&a->flags, ACTIVE);
   sample_dtr(a);
   api->irq_rx_enable(config.uart);
-  k_spin_unlock(&callback_lock, key);
+  k_spin_unlock(&bindings.lock, key);
 #ifdef CONFIG_WIRELINK_ZEPHYR_USB_CDC_DEVICE
   if (config.auto_enable) {
     err = wl_zephyr_usb_cdc_device_enable(a);

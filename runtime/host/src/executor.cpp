@@ -2,6 +2,8 @@
 #include "wirelink/host/executor.hpp"
 #include "wirelink/wait.h"
 #include <algorithm>
+#include <condition_variable>
+#include <utility>
 #include <new>
 #include <system_error>
 
@@ -41,16 +43,79 @@ void Executor::wake_locked() noexcept {
   event_.notify();
   if (waitable_) waitable_->ops->notify(waitable_);
 }
+struct Executor::CommandNode {
+  CommandNode *next{};
+  virtual void dispatch(Executor &owner, bool rejected) noexcept = 0;
+};
+
+struct Executor::AsyncCommand final : CommandNode {
+  Work work;
+  Reject reject;
+
+  AsyncCommand(Work w, Reject r) : work(std::move(w)), reject(std::move(r)) {}
+  void dispatch(Executor &owner, bool rejected) noexcept override {
+    if (!rejected) work(owner.now());
+    else if (reject) reject(WL_ERR_NOT_INITIALIZED);
+    delete this;
+  }
+};
+
+struct Executor::SyncCommand final : CommandNode {
+  using Action = wl_err_t (*)(void *, wl_node_t *, uint32_t) noexcept;
+  Action work;
+  void *context;
+  std::condition_variable completed;
+  wl_err_t result{};
+  bool done{};
+
+  SyncCommand(Action w, void *ctx) : work(w), context(ctx) {}
+  void dispatch(Executor &owner, bool rejected) noexcept override {
+    const auto status = rejected ? WL_ERR_NOT_INITIALIZED : work(context, owner.node_, owner.now());
+    // The caller cannot return and destroy this node until we release gate_.
+    std::lock_guard lock(owner.gate_);
+    result = status;
+    done = true;
+    completed.notify_one();
+  }
+};
+
+wl_err_t Executor::admission_locked() const noexcept {
+  if (state_ != State::running) return WL_ERR_NOT_INITIALIZED;
+  return command_count_ == command_capacity ? WL_ERR_QUEUE_FULL : WL_OK;
+}
+
+void Executor::enqueue_locked(CommandNode *command) noexcept {
+  if (tail_) tail_->next = command;
+  else head_ = command;
+  tail_ = command;
+  ++command_count_;
+  wake_locked();
+}
+
 wl_err_t Executor::post(Work work, Reject reject) {
   if (!work) return WL_ERR_INVALID_ARG;
   std::lock_guard lock(gate_);
-  if (state_ != State::running) return WL_ERR_NOT_INITIALIZED;
-  if (commands_.size() == command_capacity) return WL_ERR_QUEUE_FULL;
-  try { commands_.push_back({std::move(work), std::move(reject)}); }
-  catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
-  // Synchronize notification with stop so I/O cannot close before this call.
-  wake_locked();
+  const auto status = admission_locked();
+  if (status != WL_OK) return status;
+  auto *command = new (std::nothrow) AsyncCommand(std::move(work), std::move(reject));
+  if (!command) return WL_ERR_NO_MEM;
+  enqueue_locked(command);
   return WL_OK;
+}
+
+wl_err_t Executor::execute(SyncCommand::Action work, void *context) noexcept {
+  if (!work) return WL_ERR_INVALID_ARG;
+  std::unique_lock lock(gate_);
+  if (owner_ == std::this_thread::get_id()) {
+    lock.unlock();
+    return work(context, node_, now());
+  }
+  const auto status = admission_locked();
+  if (status != WL_OK) return status;
+  SyncCommand command(work, context);
+  enqueue_locked(&command);
+  command.completed.wait(lock, [&] { return command.done; });
+  return command.result;
 }
 void Executor::notify() noexcept {
   std::lock_guard lock(gate_);
@@ -86,19 +151,20 @@ bool Executor::stopping() const noexcept {
 }
 bool Executor::commands(bool reject) {
   for (unsigned i = 0; i < command_budget; ++i) {
-    Command command;
+    CommandNode *command;
     {
       std::lock_guard lock(gate_);
-      if (commands_.empty()) return false;
-      command = std::move(commands_.front()); commands_.pop_front();
+      if (!head_) return false;
+      command = head_;
+      head_ = command->next;
+      if (!head_) tail_ = nullptr;
+      --command_count_;
       reject |= state_ != State::running;
     }
-    if (reject) {
-      if (command.reject) command.reject(WL_ERR_NOT_INITIALIZED);
-    } else command.work(now());
+    command->dispatch(*this, reject); // May destroy the node, or release its caller.
   }
   std::lock_guard lock(gate_);
-  return !commands_.empty();
+  return head_ != nullptr;
 }
 void Executor::run(StopHook on_stop) noexcept {
   { std::lock_guard lock(gate_); owner_ = std::this_thread::get_id(); }
@@ -126,7 +192,7 @@ void Executor::run(StopHook on_stop) noexcept {
     catch (...) { error = failure(); }
     if (error != WL_OK) last_error_.store(error);
     if (error == WL_ERR_IO || error == WL_ERR_NO_MEM) { request_stop(); continue; }
-    { std::lock_guard lock(gate_); more |= !commands_.empty() || state_ != State::running; }
+    { std::lock_guard lock(gate_); more |= head_ != nullptr || state_ != State::running; }
     if (more) continue;
     try { error = wait(UINT32_MAX); }
     catch (...) { error = failure(); }

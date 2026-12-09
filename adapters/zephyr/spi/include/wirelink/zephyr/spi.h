@@ -5,6 +5,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include "wirelink/transport.h"
+#include "wirelink/zephyr/detail/callback_storage.h"
 #include "wirelink/types.h"
 
 #ifdef __cplusplus
@@ -32,10 +33,9 @@ typedef struct wl_zephyr_spi {
   struct k_sem wake;
   atomic_t flags, received, sent, rejected, rx_drops, errors;
   struct gpio_callback drdy_cb;
-  struct wl_zephyr_spi *next_binding;
-  uintptr_t binding_id;
+  struct wl_zephyr_cb_node binding;
   struct k_spinlock state_lock;
-  atomic_t callbacks_active;
+  wl_zephyr_inflight_t inflight;
   const uint8_t *pending_tx_data;
   size_t pending_tx_len;
   wl_packet_token_t pending_tx_token, armed_tx_token;

@@ -356,8 +356,14 @@ ZTEST(static_uart_dma, test_quiesce_joins_entered_callback_with_full_fifo) {
                   close_adapter, NULL, NULL, NULL, 5, 0, K_NO_WAIT);
   int detached = k_sem_take(&callback_detached, K_SECONDS(1));
   int early = k_sem_take(&quiesce_done, K_NO_WAIT);
+  /* Detaching the driver does not release the device while its old callback
+   * still holds the slot and will deliver a final wake. */
+  wl_transport_t *other = wl_zephyr_uart_dma_transport(&configured.adapter, &configured.config);
+  wl_transport_attach_t info = {.port = &node.port, .stream = &stream, .framing = WL_NODE_COBS_CRC16};
+  wl_err_t claim = other->ops->attach(other, &info);
   k_sem_give(&callback_continue);
   zassert_ok(detached);
+  zassert_equal(claim, WL_ERR_BUSY);
   zassert_not_equal(early, 0);
   zassert_ok(k_sem_take(&quiesce_done, K_SECONDS(1)));
   zassert_ok(k_thread_join(&callback_thread, K_SECONDS(1)));

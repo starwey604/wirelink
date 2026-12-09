@@ -1,21 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/zephyr/spi.h"
+#include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include "../../../spi_common/block.h"
 #include <errno.h>
 #include <limits.h>
-#ifdef CONFIG_DCACHE
-#include <zephyr/cache.h>
-#ifdef CONFIG_CACHE_ESP32
-#include <esp_cache.h>
-#endif
-#endif
+#include "wirelink/zephyr/detail/dcache.h"
 
 enum { ACTIVE, STOPPING, DRDY_PENDING, XFER_ACTIVE, TX_PENDING, TX_ARMED, HW_READY };
 
-static struct k_spinlock registry_lock;
-static wl_zephyr_spi_t *bindings;
-static atomic_t last_id;
+static wl_zephyr_cb_registry_t registry;
 
 static void notify(wl_transport_t *t) { k_sem_give(&((wl_zephyr_spi_t *)t)->wake); }
 
@@ -30,40 +24,13 @@ static wl_err_t driver_error(int err) {
   return WL_ERR_IO;
 }
 
-#ifdef CONFIG_DCACHE
-static size_t cache_line(wl_span_t s) {
-  if (sys_cache_is_ptr_uncached(s.data)) return 0;
-#ifdef CONFIG_CACHE_CAN_SAY_MEM_COHERENCE
-  if (sys_cache_is_mem_coherent(s.data)) return 0;
-#endif
-#ifdef CONFIG_CACHE_ESP32
-  size_t first = esp_cache_get_line_size_by_addr(s.data);
-  size_t last = esp_cache_get_line_size_by_addr(s.data + s.length - 1U);
-  return MAX(first, last);
-#else
-  return sys_cache_data_line_size_get();
-#endif
-}
-#endif
-
 static int invalidate(wl_zephyr_spi_t *a) {
-#ifdef CONFIG_DCACHE
-  if (a->rx_cache_line)
-    return sys_cache_data_invd_range(a->rx.buf, ROUND_UP(a->block_size, a->rx_cache_line));
-#else
-  (void)a;
-#endif
-  return 0;
+  return wl_zephyr_dcache_invd(a->rx.buf, a->block_size, a->rx_cache_line);
 }
 
 static int prepare(wl_zephyr_spi_t *a) {
-#ifdef CONFIG_DCACHE
-  if (a->tx_cache_line) {
-    int err = sys_cache_data_flush_range(a->tx.buf, ROUND_UP(a->block_size, a->tx_cache_line));
-    if (err) return err;
-  }
-#endif
-  return invalidate(a);
+  int err = wl_zephyr_dcache_flush(a->tx.buf, a->block_size, a->tx_cache_line);
+  return err ? err : invalidate(a);
 }
 
 static bool receive(wl_zephyr_spi_t *a) {
@@ -88,17 +55,19 @@ static int level(const wl_zephyr_spi_t *a) {
 static void drdy_edge(const struct device *dev, struct gpio_callback *cb, gpio_port_pins_t pins) {
   /* GPIO supplies a callback address, not a user context. If close/rebind
    * wins the lock while this ISR is entering, ignore the newer binding. */
-  uintptr_t issued = (uintptr_t)atomic_get(&last_id);
-  k_spinlock_key_t key = k_spin_lock(&registry_lock);
-  for (wl_zephyr_spi_t *a = bindings; a; a = a->next_binding) {
-    if (a->binding_id <= issued && &a->drdy_cb == cb && a->config.drdy.port == dev &&
+  uintptr_t issued = atomic_load(&registry.last_id);
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  for (struct wl_zephyr_cb_node *p = registry.head; p; p = p->next) {
+    if (p->id > issued) continue;
+    wl_zephyr_spi_t *a = CONTAINER_OF(p, wl_zephyr_spi_t, binding);
+    if (&a->drdy_cb == cb && a->config.drdy.port == dev &&
         (pins & BIT(a->config.drdy.pin)) && running(a)) {
       atomic_set_bit(&a->flags, DRDY_PENDING);
       wl_packet_activity(a->port);
       break;
     }
   }
-  k_spin_unlock(&registry_lock, key);
+  k_spin_unlock(&registry.lock, key);
 }
 #endif
 
@@ -160,7 +129,7 @@ static int arm(wl_zephyr_spi_t *a) {
 
   int err = prepare(a);
   if (!err) err = spi_transceive_cb(a->config.spi.bus, &a->config.spi.config,
-      &a->tx_set, &a->rx_set, peripheral_cb, (void *)a->binding_id);
+      &a->tx_set, &a->rx_set, peripheral_cb, (void *)a->binding.id);
   key = k_spin_lock(&a->state_lock);
   if (err) {
     atomic_inc(&a->errors);
@@ -178,11 +147,11 @@ static int arm(wl_zephyr_spi_t *a) {
 
 static void peripheral_cb(const struct device *dev, int result, void *context) {
   (void)dev;
-  k_spinlock_key_t key = k_spin_lock(&registry_lock);
-  wl_zephyr_spi_t *a = bindings;
-  while (a && a->binding_id != (uintptr_t)context) a = a->next_binding;
-  if (a) atomic_inc(&a->callbacks_active);
-  k_spin_unlock(&registry_lock, key);
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  struct wl_zephyr_cb_node *p = wl_zephyr_cb_find_locked(&registry, (uintptr_t)context);
+  wl_zephyr_spi_t *a = p ? CONTAINER_OF(p, wl_zephyr_spi_t, binding) : NULL;
+  if (a) wl_zephyr_inflight_enter(&a->inflight);
+  k_spin_unlock(&registry.lock, key);
   if (!a) return;
 
   key = k_spin_lock(&a->state_lock);
@@ -203,10 +172,7 @@ static void peripheral_cb(const struct device *dev, int result, void *context) {
       result < 0 ? WL_PACKET_TX_ERROR : WL_PACKET_DRAINED);
   (void)arm(a); /* Checks STOPPING before touching DMA buffers or rearming. */
 
-  key = k_spin_lock(&registry_lock);
-  if (atomic_dec(&a->callbacks_active) == 1 && atomic_test_bit(&a->flags, STOPPING))
-    notify(&a->transport);
-  k_spin_unlock(&registry_lock, key);
+  wl_zephyr_inflight_leave(&a->inflight, &a->wake, &a->flags, STOPPING);
 }
 #endif
 
@@ -277,9 +243,7 @@ static wl_err_t service(wl_transport_t *t, uint32_t now) {
 }
 
 static void unlink_locked(wl_zephyr_spi_t *a) {
-  wl_zephyr_spi_t **p = &bindings;
-  while (*p != a) p = &(*p)->next_binding;
-  *p = a->next_binding;
+  wl_zephyr_cb_unlink_locked(&registry, &a->binding);
   atomic_clear_bit(&a->flags, ACTIVE);
 }
 
@@ -314,30 +278,15 @@ static wl_err_t attach(wl_transport_t *t, const wl_transport_attach_t *info) {
     return WL_ERR_NOT_SUPPORTED;
 #endif
   }
-#ifdef CONFIG_DCACHE
-  size_t tl = cache_line(c->tx_buf), rl = cache_line(c->rx_buf);
+  size_t tl = wl_zephyr_dcache_line(c->tx_buf), rl = wl_zephyr_dcache_line(c->rx_buf);
   if ((tl && (tx % tl || c->tx_buf.length % tl)) || (rl && (rx % rl || c->rx_buf.length % rl)))
     return WL_ERR_INVALID_ARG;
-#endif
-  k_spinlock_key_t key = k_spin_lock(&registry_lock);
-  for (wl_zephyr_spi_t *b = bindings; b; b = b->next_binding) {
-    if (a == b) {
-      k_spin_unlock(&registry_lock, key);
-      return WL_ERR_BUSY;
-    }
-  }
-  if (atomic_get(&last_id) == LONG_MAX) {
-    k_spin_unlock(&registry_lock, key);
-    return WL_ERR_ID_EXHAUSTED;
-  }
-  a->binding_id = (uintptr_t)atomic_inc(&last_id) + 1U;
-  a->next_binding = bindings;
-  bindings = a;
-  k_spin_unlock(&registry_lock, key);
-#ifdef CONFIG_DCACHE
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  wl_err_t claim = wl_zephyr_cb_register_locked(&registry, &a->binding);
+  k_spin_unlock(&registry.lock, key);
+  if (claim != WL_OK) return claim;
   a->tx_cache_line = tl;
   a->rx_cache_line = rl;
-#endif
   a->port = info->port;
   a->rx_frame_max = info->rx_wire_max >= 4 ? info->rx_wire_max - 4 : 0;
   a->block_size = n;
@@ -379,9 +328,9 @@ static wl_err_t attach(wl_transport_t *t, const wl_transport_attach_t *info) {
   if (!err && peripheral) err = arm(a);
 #endif
   if (!err) return WL_OK;
-  key = k_spin_lock(&registry_lock);
+  key = k_spin_lock(&registry.lock);
   unlink_locked(a);
-  k_spin_unlock(&registry_lock, key);
+  k_spin_unlock(&registry.lock, key);
   return driver_error(err);
 }
 
@@ -398,7 +347,7 @@ static wl_err_t stop(wl_transport_t *t) {
     k_spin_unlock(&a->state_lock, key);
     /* Keep SPI_LOCK_ON held until the armed peripheral transfer completes
      * and all callbacks return. */
-    if (atomic_test_bit(&a->flags, XFER_ACTIVE) || atomic_get(&a->callbacks_active))
+    if (atomic_test_bit(&a->flags, XFER_ACTIVE) || wl_zephyr_inflight_busy(&a->inflight))
       return WL_ERR_WOULD_BLOCK;
   }
 #endif
@@ -415,10 +364,10 @@ static wl_err_t stop(wl_transport_t *t) {
     if (!peripheral && err && err != -ENOTSUP && err != -ENOSYS) return driver_error(err);
     a->released = true;
   }
-  k_spinlock_key_t key = k_spin_lock(&registry_lock);
-  bool busy = atomic_test_bit(&a->flags, XFER_ACTIVE) || atomic_get(&a->callbacks_active);
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  bool busy = atomic_test_bit(&a->flags, XFER_ACTIVE) || wl_zephyr_inflight_busy(&a->inflight);
   if (!busy) unlink_locked(a);
-  k_spin_unlock(&registry_lock, key);
+  k_spin_unlock(&registry.lock, key);
   return busy ? WL_ERR_WOULD_BLOCK : WL_OK;
 }
 
@@ -439,17 +388,15 @@ wl_transport_t *wl_zephyr_spi_transport(wl_zephyr_spi_t *a, const wl_zephyr_spi_
   if (!a || !config) return NULL;
   /* Initialize even automatic, non-zeroed caller storage. Never overwrite a
    * live binding (in particular a peripheral waiting for its final clocks). */
-  k_spinlock_key_t key = k_spin_lock(&registry_lock);
-  for (wl_zephyr_spi_t *b = bindings; b; b = b->next_binding) {
-    if (a == b) {
-      k_spin_unlock(&registry_lock, key);
-      return NULL;
-    }
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  if (wl_zephyr_cb_contains_locked(&registry, &a->binding)) {
+    k_spin_unlock(&registry.lock, key);
+    return NULL;
   }
   wl_zephyr_spi_config_t cfg = *config;
   memset(a, 0, sizeof(*a));
   a->config = cfg;
   a->transport.ops = &ops;
-  k_spin_unlock(&registry_lock, key);
+  k_spin_unlock(&registry.lock, key);
   return &a->transport;
 }

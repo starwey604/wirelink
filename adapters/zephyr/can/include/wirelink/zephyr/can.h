@@ -5,6 +5,7 @@
 #include <zephyr/drivers/can.h>
 #include <zephyr/kernel.h>
 #include "wirelink/transport.h"
+#include "wirelink/zephyr/detail/callback_storage.h"
 #include "wirelink/wire.h"
 
 #ifdef __cplusplus
@@ -34,8 +35,7 @@ typedef struct {
 
 typedef struct wl_zephyr_can {
   wl_transport_t transport;
-  struct wl_zephyr_can *next_binding;
-  uintptr_t binding_id;
+  struct wl_zephyr_cb_node binding;
   const wl_rx_route_t *rx_routes;
   uint16_t rx_route_count;
   wl_zephyr_can_config_t config;
@@ -44,7 +44,8 @@ typedef struct wl_zephyr_can {
   wl_packet_token_t tx_token;
   struct can_state_change_callback state_cb;
   struct k_sem wake;
-  atomic_t flags, callbacks_active, rx_drops;
+  atomic_t flags, rx_drops;
+  wl_zephyr_inflight_t inflight;
   int filter_ids[WL_ZEPHYR_CAN_MAX_FILTERS];
   uint8_t filter_count, exact_filters;
   bool fallback_filter, started_controller;

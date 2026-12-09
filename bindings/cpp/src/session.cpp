@@ -121,23 +121,15 @@ struct Session::Impl {
     }
     if (auto destroy = std::exchange(destroy_transport, nullptr)) destroy(transport_context);
   }
-  template<class Action> wl_err_t execute(Action action) {
-    if (executor.on_owner_thread()) return action(node, environment.clock.now_ms(environment.clock.user_data));
-    struct Admission {
-      std::mutex mutex; std::condition_variable changed;
-      bool done{}; wl_err_t result{WL_ERR_INVALID_STATE};
-      void complete(wl_err_t value) {
-        std::lock_guard lock(mutex); result = value; done = true; changed.notify_one();
-      }
-    } admission;
-    const auto status = executor.post(
-        [this, &action, &admission](uint32_t now) {
-          admission.complete(action(node, now));
-        }, [&admission](wl_err_t error) { admission.complete(error); });
-    if (status != WL_OK) return status;
-    std::unique_lock lock(admission.mutex);
-    admission.changed.wait(lock, [&] { return admission.done; });
-    return admission.result;
+  static bool cancel(std::shared_ptr<void> owner, std::shared_ptr<detail::AsyncCall> task) noexcept {
+    auto *p = static_cast<Impl *>(owner.get());
+    if (!p || !task || !p->enter()) return false;
+    struct Leave { Impl *p; ~Leave() { p->leave(); } } leave{p};
+    try {
+      return p->executor.post([p, task = std::move(task)](uint32_t) {
+        if (task->call.instance) (void)wl_node_cancel(p->node, task->call);
+      }) == WL_OK;
+    } catch (const std::bad_alloc &) { return false; }
   }
   wl_err_t admit(const std::shared_ptr<detail::AsyncCall> &call, uint32_t began,
                   uint32_t timeout, uint32_t now) {
@@ -256,18 +248,17 @@ wl_err_t Session::last_error() const noexcept {
   return impl_ ? impl_->executor.last_error() : WL_ERR_NOT_INITIALIZED;
 }
 wl_err_t Session::run(std::function<wl_err_t(wl_node_t *, uint32_t)> action) noexcept {
-  auto p = impl_;
   if (!action) return WL_ERR_INVALID_ARG;
+  return run(std::ref(action));
+}
+wl_err_t Session::run(wl_err_t (*action)(void *, wl_node_t *, uint32_t) noexcept,
+                      void *context) noexcept {
+  if (!action) return WL_ERR_INVALID_ARG;
+  auto p = impl_;
   if (!p || !p->enter()) return WL_ERR_NOT_INITIALIZED;
   struct Guard { Impl *p; ~Guard() { p->leave(); } } guard{p.get()};
   if (p->executor.state() != host::Executor::State::running) return WL_ERR_NOT_INITIALIZED;
-  try {
-    return p->execute([&](wl_node_t *node, uint32_t now) -> wl_err_t {
-      try { return action(node, now); }
-      catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
-      catch (...) { return WL_ERR_INVALID_STATE; }
-    });
-  } catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
+  return p->executor.execute(action, context);
 }
 wl_err_t Session::submit(std::shared_ptr<detail::AsyncCall> call, uint32_t timeout) noexcept {
   auto p = impl_;
@@ -279,20 +270,15 @@ wl_err_t Session::submit(std::shared_ptr<detail::AsyncCall> call, uint32_t timeo
   bool unused = false;
   if (!call->submitted.compare_exchange_strong(unused, true)) return WL_ERR_INVALID_STATE;
   const auto began = p->environment.clock.now_ms(p->environment.clock.user_data);
-  try {
-    std::weak_ptr<Impl> owner = p;
-    std::weak_ptr<detail::AsyncCall> operation = call;
-    call->request_cancel = [owner, operation] {
-      auto impl = owner.lock(); auto task = operation.lock();
-      if (!impl || !task || !impl->enter()) return false;
-      struct Leave { Impl *p; ~Leave() { p->leave(); } } leave{impl.get()};
-      try {
-        return impl->executor.post([self = impl.get(), task](uint32_t) {
-          if (task->call.instance) (void)wl_node_cancel(self->node, task->call);
-        }) == WL_OK;
-      } catch (const std::bad_alloc &) { return false; }
-    };
-    return p->execute([&](wl_node_t *, uint32_t now) { return p->admit(call, began, timeout, now); });
-  } catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
+  call->request_cancel = {p, call, Impl::cancel};
+  struct Admission {
+    Impl &owner;
+    const std::shared_ptr<detail::AsyncCall> &task;
+    uint32_t began, timeout;
+  } admission{*p, call, began, timeout};
+  return p->executor.execute([](void *ctx, wl_node_t *, uint32_t now) noexcept {
+    auto &a = *static_cast<Admission *>(ctx);
+    return a.owner.admit(a.task, a.began, a.timeout, now);
+  }, &admission);
 }
 } // namespace wirelink

@@ -89,7 +89,9 @@ static inline wl_transport_t *wl_zephyr_uart_irq_transport_default(
     wl_zephyr_uart_irq_t *adapter, const struct device *uart, uint8_t *fifo,
     size_t fifo_size, uint32_t baud_rate) {
   const wl_zephyr_uart_irq_config_t config = {
-    .uart = uart, .fifo_storage = {fifo, fifo_size}, .baud_rate = baud_rate
+    .uart = uart, .fifo_storage = {fifo, fifo_size}, .drain_check_ms = 0U,
+    .notify = NULL, .notify_user_data = NULL, .baud_rate = baud_rate,
+    .wait_for_tx_idle = false, .disable_rx_batching = false
   };
   return wl_zephyr_uart_irq_transport(adapter, &config);
 }

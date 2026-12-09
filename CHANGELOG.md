@@ -1,5 +1,9 @@
 # Release notes
 
+- Host `Executor::execute` and callable `Session::run` borrow synchronous work
+  until it returns. Cross-thread sends and RPC admission share the bounded
+  FIFO with `post()` without allocating command or cancellation storage.
+
 - CMake uses `wlc inspect` to resolve imports and framing libraries at configure
   time. Use a matching compiler with this subcommand. Generated C, headers and
   provenance manifests are written only at build time.

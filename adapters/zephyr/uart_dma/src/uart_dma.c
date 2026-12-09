@@ -1,14 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include "wirelink/zephyr/uart_dma.h"
+#include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include "wirelink/zephyr/detail/uart.h"
-#if defined(CONFIG_DCACHE)
-#include <zephyr/cache.h>
-#if defined(CONFIG_CACHE_ESP32)
-#include <esp_cache.h>
-#endif
-#endif
+#include "wirelink/zephyr/detail/dcache.h"
 
 #include <errno.h>
 #include <string.h>
@@ -16,6 +12,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 
+static wl_zephyr_cb_table_t bindings;
 static const wl_transport_ops_t transport_ops;
 
 enum {
@@ -34,43 +31,12 @@ static bool spans_overlap(const wl_span_t *left, const wl_span_t *right) {
                                        : left_address - right_address < right->length;
 }
 
-#if defined(CONFIG_DCACHE)
-static size_t rx_slot_dcache_line(const wl_span_t *span) {
-  if (sys_cache_is_ptr_uncached(span->data)) {
-    return 0U;
-  }
-#if defined(CONFIG_CACHE_CAN_SAY_MEM_COHERENCE)
-  if (sys_cache_is_mem_coherent(span->data)) {
-    return 0U;
-  }
-#endif
-#if defined(CONFIG_CACHE_ESP32)
-  const size_t first = esp_cache_get_line_size_by_addr(span->data);
-  const size_t last = esp_cache_get_line_size_by_addr(span->data + span->length - 1U);
-  return first > last ? first : last;
-#else
-  return sys_cache_data_line_size_get();
-#endif
-}
-#endif
-
 static int sync_rx_cache(const wl_zephyr_uart_dma_config_t *config,
                          const wl_zephyr_uart_dma_slot_t *slot, bool prepare,
                          uint8_t *data, size_t length) {
   wl_zephyr_uart_dma_cache_fn hook = prepare ? config->prepare_for_dma : config->complete_from_dma;
   if (hook) hook(config->cache_user_data, data, length);
-#if defined(CONFIG_DCACHE)
-  if (slot->cache_line != 0U) {
-    /* RX_RDY may announce a fragment. Only invalidate whole lines belonging
-     * to this slot, including the line containing its last published byte. */
-    const size_t line = slot->cache_line;
-    uintptr_t start = ROUND_DOWN((uintptr_t)data, line);
-    return sys_cache_data_invd_range((void *)start, ROUND_UP((uintptr_t)data - start + length, line));
-  }
-#else
-  (void)slot;
-#endif
-  return 0;
+  return wl_zephyr_dcache_invd(data, length, slot->cache_line);
 }
 
 static void reset_slot(wl_zephyr_uart_dma_slot_t *slot) {
@@ -294,16 +260,6 @@ wl_packet_submit_t wl_zephyr_uart_dma_submit(void *user_data, const uint8_t *dat
   return WL_PACKET_FAILED;
 }
 
-#define DMA_BINDINGS 8U
-static struct k_spinlock dma_binding_lock;
-static struct {
-  wl_zephyr_uart_dma_t *adapter;
-  unsigned callbacks;
-  uintptr_t generation;
-  struct k_sem idle;
-} dma_bindings[DMA_BINDINGS];
-static uintptr_t dma_next_generation = DMA_BINDINGS;
-
 static void dma_wake(wl_zephyr_uart_dma_t *adapter) {
   atomic_set(&adapter->service_pending, 1);
   k_sem_give(&adapter->wake);
@@ -524,22 +480,12 @@ static void uart_dma_callback(const struct device *dev, struct uart_event *event
 }
 
 static void uart_dma_dispatch(const struct device *dev, struct uart_event *event, void *context) {
-  const uintptr_t generation = (uintptr_t)context;
-  const size_t index = generation & (DMA_BINDINGS - 1U);
-  k_spinlock_key_t key = k_spin_lock(&dma_binding_lock);
-  wl_zephyr_uart_dma_t *adapter = dma_bindings[index].adapter;
-  if (dma_bindings[index].generation != generation || adapter == NULL) {
-    k_spin_unlock(&dma_binding_lock, key);
-    return;
-  }
-  ++dma_bindings[index].callbacks;
-  k_spin_unlock(&dma_binding_lock, key);
+  uintptr_t token = (uintptr_t)context;
+  wl_zephyr_uart_dma_t *adapter = wl_zephyr_cb_enter(&bindings, token);
+  if (!adapter) return;
   uart_dma_callback(dev, event, adapter);
-  dma_wake(adapter); /* Every state/data publication wakes the single owner. */
-  key = k_spin_lock(&dma_binding_lock);
-  if (--dma_bindings[index].callbacks == 0U)
-    k_sem_give(&dma_bindings[index].idle);
-  k_spin_unlock(&dma_binding_lock, key);
+  dma_wake(adapter);
+  wl_zephyr_cb_leave(&bindings, token);
 }
 
 static wl_err_t initialize(wl_zephyr_uart_dma_t *adapter,
@@ -558,10 +504,9 @@ static wl_err_t initialize(wl_zephyr_uart_dma_t *adapter,
       !device_is_ready(config->uart)) {
     return WL_ERR_INVALID_ARG;
   }
-#if defined(CONFIG_DCACHE)
   if (!config->prepare_for_dma && !config->complete_from_dma) {
     for (size_t i = 0U; i < RX_SLOT_COUNT; ++i) {
-      const size_t line = rx_slot_dcache_line(&config->rx_buffers[i]);
+      const size_t line = wl_zephyr_dcache_line(config->rx_buffers[i]);
       if (line != 0U) {
         if (line > UINT16_MAX || (uintptr_t)config->rx_buffers[i].data % line != 0U ||
             config->rx_buffers[i].length % line != 0U) {
@@ -571,31 +516,24 @@ static wl_err_t initialize(wl_zephyr_uart_dma_t *adapter,
       }
     }
   }
-#endif
-  k_spinlock_key_t bind_key = k_spin_lock(&dma_binding_lock);
-  size_t binding = DMA_BINDINGS;
-  for (size_t i = 0U; i < DMA_BINDINGS; ++i) {
-    if (dma_bindings[i].adapter != NULL && dma_bindings[i].adapter->config.uart == config->uart) {
-      k_spin_unlock(&dma_binding_lock, bind_key);
-      return WL_ERR_BUSY;
-    }
-    if (dma_bindings[i].adapter == NULL && dma_bindings[i].callbacks == 0U)
-      binding = i;
-  }
-  if (binding == DMA_BINDINGS || dma_next_generation > UINTPTR_MAX - DMA_BINDINGS) {
-    k_spin_unlock(&dma_binding_lock, bind_key);
-    return WL_ERR_NO_SPACE;
+  k_spinlock_key_t bind_key = k_spin_lock(&bindings.lock);
+  uint8_t binding;
+  uintptr_t token;
+  wl_err_t claim = wl_zephyr_cb_claim_locked(&bindings, config->uart, adapter, &binding, &token);
+  if (claim != WL_OK) {
+    k_spin_unlock(&bindings.lock, bind_key);
+    return claim;
   }
   memset(adapter, 0, sizeof(*adapter));
   adapter->transport.ops = &transport_ops;
   wl_err_t fifo_error = wl_byte_fifo_init(&adapter->fifo, config->fifo_storage, NULL, adapter);
   if (fifo_error != WL_OK) {
-    k_spin_unlock(&dma_binding_lock, bind_key);
+    wl_zephyr_cb_unbind_locked(&bindings, binding);
+    k_spin_unlock(&bindings.lock, bind_key);
     return fifo_error;
   }
-  adapter->binding = (uint8_t)binding;
+  adapter->binding = binding;
   k_sem_init(&adapter->wake, 0, 1);
-  k_sem_init(&dma_bindings[binding].idle, 0, 1);
   adapter->config = *config;
   if (!config->tx_timeout_us) adapter->config.tx_timeout_us = SYS_FOREVER_US;
   adapter->port = info->port;
@@ -604,26 +542,14 @@ static wl_err_t initialize(wl_zephyr_uart_dma_t *adapter,
     adapter->slots[i].buffer = config->rx_buffers[i];
     adapter->slots[i].cache_line = cache_lines[i];
   }
-  dma_bindings[binding].adapter = adapter;
-  dma_bindings[binding].generation = dma_next_generation | binding;
-  dma_next_generation += DMA_BINDINGS;
-  k_spin_unlock(&dma_binding_lock, bind_key);
+  k_spin_unlock(&bindings.lock, bind_key);
   wl_err_t err = wl_zephyr_uart_set_baud(config->uart, config->baud_rate);
   if (err == WL_OK &&
-      uart_callback_set(config->uart, uart_dma_dispatch, (void *)dma_bindings[binding].generation))
+      uart_callback_set(config->uart, uart_dma_dispatch, (void *)token))
     err = WL_ERR_NOT_SUPPORTED;
   if (err != WL_OK) {
-    bind_key = k_spin_lock(&dma_binding_lock);
-    dma_bindings[binding].adapter = NULL;
+    wl_zephyr_cb_release_and_wait(&bindings, binding);
     adapter->detached = 1U;
-    unsigned pending = dma_bindings[binding].callbacks;
-    k_spin_unlock(&dma_binding_lock, bind_key);
-    while (pending != 0U) {
-      (void)k_sem_take(&dma_bindings[binding].idle, K_FOREVER);
-      bind_key = k_spin_lock(&dma_binding_lock);
-      pending = dma_bindings[binding].callbacks;
-      k_spin_unlock(&dma_binding_lock, bind_key);
-    }
     return err;
   }
   return WL_OK;
@@ -900,17 +826,7 @@ void wl_zephyr_uart_dma_quiesce(wl_zephyr_uart_dma_t *adapter) {
       (void)dma_wait_activity(adapter, wl_zephyr_timeout_ms(ready.next_deadline_ms));
   }
   (void)uart_callback_set(adapter->config.uart, NULL, NULL);
-  const size_t binding = adapter->binding;
-  k_spinlock_key_t key = k_spin_lock(&dma_binding_lock);
-  dma_bindings[binding].adapter = NULL;
-  unsigned pending = dma_bindings[binding].callbacks;
-  k_spin_unlock(&dma_binding_lock, key);
-  while (pending != 0U) {
-    (void)k_sem_take(&dma_bindings[binding].idle, K_FOREVER);
-    key = k_spin_lock(&dma_binding_lock);
-    pending = dma_bindings[binding].callbacks;
-    k_spin_unlock(&dma_binding_lock, key);
-  }
+  wl_zephyr_cb_release_and_wait(&bindings, adapter->binding);
   (void)wl_packet_stream_abort_rx(adapter->stream);
   adapter->config.notify = NULL;
   adapter->detached = 1U;

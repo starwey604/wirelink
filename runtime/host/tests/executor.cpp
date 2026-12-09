@@ -54,6 +54,72 @@ static void complete(wl_endpoint_t *, const wl_endpoint_call_t *call, wl_rpc_res
   require(context.owner.on_owner_thread() && result.outcome == WL_RPC_TIMED_OUT);
   ++context.completed;
 }
+// While the owner is parked, each transport notification witnesses exactly one
+// admission. This lets the test order stack and heap nodes without sleeps.
+struct QueueFixture : Context {
+  wirelink::detail::CoalescingEvent activity;
+  std::atomic<unsigned> notifications{};
+  unsigned sequence{};
+};
+
+static void mixed_queue(bool shutdown) {
+  QueueFixture q;
+  q.operations.notify = [](wl_transport_t *t) {
+    auto &q = *static_cast<QueueFixture *>(t);
+    q.activity.notify();
+    ++q.notifications;
+    q.notifications.notify_one();
+  };
+  q.operations.wait = [](wl_transport_t *t, uint32_t ms) -> wl_err_t {
+    auto &q = *static_cast<QueueFixture *>(t);
+    if (ms == UINT32_MAX) q.activity.wait();
+    else (void)q.activity.wait_for(std::chrono::milliseconds(ms));
+    return WL_OK;
+  };
+  bind(q, 903);
+  require(q.owner.initialize(q.node) == WL_OK && q.owner.start() == WL_OK);
+  std::binary_semaphore parked(0), resume(0);
+  require(q.owner.post([&](uint32_t) { parked.release(); resume.acquire(); }) == WL_OK);
+  parked.acquire();
+  auto post = [&](unsigned expected) {
+    require(q.owner.post([&, expected](uint32_t) { require(++q.sequence == expected); },
+        [&](wl_err_t err) {
+          require(q.owner.on_owner_thread() && err == WL_ERR_NOT_INITIALIZED);
+          ++q.rejected;
+        }) == WL_OK);
+  };
+  post(1);
+  auto sync = [](void *ctx, wl_node_t *node, uint32_t) noexcept -> wl_err_t {
+    auto &q = *static_cast<QueueFixture *>(ctx);
+    require(q.owner.on_owner_thread() && node == &q.node && ++q.sequence == 2);
+    return q.owner.execute([](void *p, wl_node_t *n, uint32_t) noexcept -> wl_err_t {
+      require(n == p);
+      return WL_ERR_BUSY;
+    }, node);
+  };
+  const auto before = q.notifications.load();
+  std::thread caller([&] {
+    require(q.owner.execute(sync, &q) == (shutdown ? WL_ERR_NOT_INITIALIZED : WL_ERR_BUSY));
+  });
+  q.notifications.wait(before);
+  for (unsigned i = 3; i <= Executor::command_capacity; ++i) post(i);
+  require(q.owner.execute(sync, &q) == WL_ERR_QUEUE_FULL);
+  require(q.owner.post([](uint32_t) {}) == WL_ERR_QUEUE_FULL);
+  if (shutdown) q.owner.request_stop();
+  resume.release();
+  caller.join();
+  if (!shutdown) {
+    auto fence = [](void *, wl_node_t *, uint32_t) noexcept -> wl_err_t { return WL_OK; };
+    require(q.owner.execute(fence, nullptr) == WL_OK);
+  }
+  std::thread closer([&] { require(q.owner.stop() == WL_OK); });
+  require(q.owner.stop() == WL_OK);
+  closer.join();
+  require(q.sequence == (shutdown ? 0 : Executor::command_capacity));
+  require(q.rejected == (shutdown ? Executor::command_capacity - 1 : 0));
+  require(q.owner.execute(sync, &q) == WL_ERR_NOT_INITIALIZED && wl_node_quiescent(&q.node));
+}
+
 int main() {
   Context context;
   auto &io = context.operations;
@@ -92,9 +158,18 @@ int main() {
     for (unsigned n = 0; n < 100; ++n) {
       wl_err_t result;
       do {
-        result = context.owner.post([&](uint32_t) {
-          require(context.owner.on_owner_thread()); ++context.commands;
-        });
+        if (n % 2 == 0) {
+          result = context.owner.execute([](void *p, wl_node_t *node, uint32_t) noexcept -> wl_err_t {
+            auto &c = *static_cast<Context *>(p);
+            require(c.owner.on_owner_thread() && node == &c.node);
+            ++c.commands;
+            return WL_OK;
+          }, &context);
+        } else {
+          result = context.owner.post([&](uint32_t) {
+            require(context.owner.on_owner_thread()); ++context.commands;
+          });
+        }
         if (result == WL_ERR_QUEUE_FULL) std::this_thread::yield();
       } while (result == WL_ERR_QUEUE_FULL);
       require(result == WL_OK);
@@ -106,24 +181,10 @@ int main() {
     std::this_thread::yield();
   require(context.commands == 400);
 
-  std::binary_semaphore entered(0), release(0);
-  // Controlled fixture pause makes queue pressure/shutdown ordering deterministic.
-  require(context.owner.post([&](uint32_t) { entered.release(); release.acquire(); }) == WL_OK);
-  entered.acquire();
-  for (unsigned n = 0; n < Executor::command_capacity; ++n)
-    require(context.owner.post([&](uint32_t) { std::abort(); }, [&](wl_err_t error) {
-      require(context.owner.on_owner_thread() && error == WL_ERR_NOT_INITIALIZED);
-      ++context.rejected;
-    }) == WL_OK);
-  require(context.owner.post([](uint32_t) {}) == WL_ERR_QUEUE_FULL);
-  context.owner.request_stop();
-  release.release();
-  std::thread closer([&] { require(context.owner.stop() == WL_OK); });
-  require(context.owner.stop() == WL_OK);
-  closer.join();
-  require(context.rejected == Executor::command_capacity);
+  require(context.owner.stop() == WL_OK && wl_node_quiescent(&context.node));
   require(context.owner.post([](uint32_t) {}) == WL_ERR_NOT_INITIALIZED);
-  require(wl_node_quiescent(&context.node));
+  mixed_queue(false);
+  mixed_queue(true);
   Context exceptional;
   exceptional.operations.wait = [](wl_transport_t *, uint32_t) -> wl_err_t { throw std::bad_alloc(); };
   exceptional.operations.notify = [](wl_transport_t *) {};

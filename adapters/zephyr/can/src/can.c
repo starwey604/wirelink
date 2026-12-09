@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "wirelink/zephyr/can.h"
+#include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include "wirelink/endpoint.h"
 #include <errno.h>
@@ -85,27 +86,23 @@ static void receive(wl_zephyr_can_t *a, const struct can_frame *frame) {
 /* A driver ISR may already have copied its RX callback/context when a filter
  * is removed on another CPU. Pass a generation, not reclaimable storage.
  * The lock also serializes RX claims from different filter mailboxes. */
-static struct k_spinlock rx_lock;
-static wl_zephyr_can_t *bindings;
-static uintptr_t last_id;
+static wl_zephyr_cb_registry_t registry;
 
 static void received(const struct device *dev, struct can_frame *frame, void *context) {
   (void)dev;
-  k_spinlock_key_t key = k_spin_lock(&rx_lock);
-  for (wl_zephyr_can_t *a = bindings; a; a = a->next_binding) {
-    if (a->binding_id != (uintptr_t)context) continue;
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  struct wl_zephyr_cb_node *p = wl_zephyr_cb_find_locked(&registry, (uintptr_t)context);
+  if (p) {
+    wl_zephyr_can_t *a = CONTAINER_OF(p, wl_zephyr_can_t, binding);
     if (atomic_test_bit(&a->flags, ACTIVE)) receive(a, frame);
-    break;
   }
-  k_spin_unlock(&rx_lock, key);
+  k_spin_unlock(&registry.lock, key);
 }
 
 static void unlink_rx(wl_zephyr_can_t *a) {
-  k_spinlock_key_t key = k_spin_lock(&rx_lock);
-  wl_zephyr_can_t **p = &bindings;
-  while (*p != a) p = &(*p)->next_binding;
-  *p = a->next_binding;
-  k_spin_unlock(&rx_lock, key);
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  wl_zephyr_cb_unlink_locked(&registry, &a->binding);
+  k_spin_unlock(&registry.lock, key);
 }
 
 static void state_changed(const struct device *dev, struct can_state_change_callback *cb,
@@ -127,21 +124,15 @@ static void notify(wl_transport_t *transport) {
   k_sem_give(&((wl_zephyr_can_t *)transport)->wake);
 }
 
-/* stop() must not release the adapter between the final decrement and notify. */
-static struct k_spinlock tx_exit_lock;
-
 static void transmitted(const struct device *dev, int error, void *context) {
   (void)dev;
   wl_zephyr_can_t *a = context;
-  atomic_inc(&a->callbacks_active);
+  wl_zephyr_inflight_enter(&a->inflight);
   wl_packet_token_t token = a->tx_token;
   /* The owner can submit again immediately upon seeing DRAINED. */
   atomic_clear_bit(&a->flags, TX_ACTIVE);
   (void)wl_packet_tx_publish(a->port, token, error ? WL_PACKET_TX_ERROR : WL_PACKET_DRAINED);
-  k_spinlock_key_t key = k_spin_lock(&tx_exit_lock);
-  if (atomic_dec(&a->callbacks_active) == 1 && atomic_test_bit(&a->flags, STOPPING))
-    notify(&a->transport);
-  k_spin_unlock(&tx_exit_lock, key);
+  wl_zephyr_inflight_leave(&a->inflight, &a->wake, &a->flags, STOPPING);
 }
 
 static wl_packet_submit_t submit(wl_transport_t *transport, const uint8_t *data, size_t length,
@@ -179,7 +170,7 @@ static void remove_filters(wl_zephyr_can_t *a) {
 }
 
 static int add_filter(wl_zephyr_can_t *a, const struct can_filter *filter) {
-  int id = can_add_rx_filter(a->config.can, received, (void *)a->binding_id, filter);
+  int id = can_add_rx_filter(a->config.can, received, (void *)a->binding.id, filter);
   if (id < 0) return id;
   a->filter_ids[a->filter_count++] = id;
   return 0;
@@ -268,22 +259,11 @@ static wl_err_t attach(wl_transport_t *transport, const wl_transport_attach_t *i
     for (unsigned k = 0U; k <= WL_WIRE_SESSION; ++k) pairs += (r->kind_mask >> k) & 1U;
   }
 
-  k_spinlock_key_t key = k_spin_lock(&rx_lock);
-  for (wl_zephyr_can_t *b = bindings; b; b = b->next_binding) {
-    if (b == a) {
-      k_spin_unlock(&rx_lock, key);
-      return WL_ERR_BUSY;
-    }
-  }
-  if (last_id == UINTPTR_MAX) {
-    k_spin_unlock(&rx_lock, key);
-    return WL_ERR_ID_EXHAUSTED;
-  }
-  a->binding_id = ++last_id;
-  a->next_binding = bindings;
-  atomic_set(&a->flags, 0);
-  bindings = a;
-  k_spin_unlock(&rx_lock, key);
+  k_spinlock_key_t key = k_spin_lock(&registry.lock);
+  wl_err_t claim = wl_zephyr_cb_register_locked(&registry, &a->binding);
+  if (claim == WL_OK) atomic_set(&a->flags, 0);
+  k_spin_unlock(&registry.lock, key);
+  if (claim != WL_OK) return claim;
   a->port = info->port;
   a->rx_frame_max = info->rx_wire_max;
   a->session = info->session_role != WL_SESSION_NONE;
@@ -292,7 +272,7 @@ static wl_err_t attach(wl_transport_t *transport, const wl_transport_attach_t *i
   a->service_ms = 0U;
   a->filter_count = a->exact_filters = 0U;
   a->fallback_filter = a->started_controller = a->retry_tx = false;
-  atomic_set(&a->callbacks_active, 0);
+  memset(&a->inflight, 0, sizeof(a->inflight));
   atomic_set(&a->rx_drops, 0);
   k_sem_init(&a->wake, 0, 1);
 
@@ -333,10 +313,8 @@ static wl_err_t stop(wl_transport_t *transport) {
     if (err && err != -EALREADY) return driver_error(err);
     a->started_controller = false;
   }
-  k_spinlock_key_t key = k_spin_lock(&tx_exit_lock);
-  bool pending = atomic_test_bit(&a->flags, TX_ACTIVE) || atomic_get(&a->callbacks_active);
-  k_spin_unlock(&tx_exit_lock, key);
-  if (pending) return WL_ERR_WOULD_BLOCK;
+  if (atomic_test_bit(&a->flags, TX_ACTIVE) || wl_zephyr_inflight_busy(&a->inflight))
+    return WL_ERR_WOULD_BLOCK;
   atomic_clear_bit(&a->flags, ACTIVE);
   return WL_OK;
 }

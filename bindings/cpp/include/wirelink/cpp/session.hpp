@@ -7,6 +7,8 @@
 #include "wirelink/platform.h"
 #include <functional>
 #include <memory>
+#include <new>
+#include <type_traits>
 #include <string>
 namespace wirelink {
 struct UdpOptions {
@@ -58,6 +60,23 @@ public:
   wl_err_t last_error() const noexcept;
   // Run a bounded action on the node owner, waiting only for local execution.
   wl_err_t run(std::function<wl_err_t(wl_node_t *, uint32_t)> action) noexcept;
+  wl_err_t run(wl_err_t (*action)(void *, wl_node_t *, uint32_t) noexcept, void *context) noexcept;
+  template<class Action>
+    requires (std::is_invocable_r_v<wl_err_t, Action &, wl_node_t *, uint32_t> &&
+              std::is_object_v<std::remove_reference_t<Action>> &&
+              !std::is_same_v<std::remove_cvref_t<Action>,
+                              std::function<wl_err_t(wl_node_t *, uint32_t)>>)
+  wl_err_t run(Action &&action) noexcept {
+    using Fn = std::remove_reference_t<Action>;
+    if constexpr (std::is_pointer_v<Fn>) {
+      if (!action) return WL_ERR_INVALID_ARG;
+    }
+    return run([](void *context, wl_node_t *node, uint32_t now) noexcept -> wl_err_t {
+      try { return std::invoke(*static_cast<Fn *>(context), node, now); }
+      catch (const std::bad_alloc &) { return WL_ERR_NO_MEM; }
+      catch (...) { return WL_ERR_INVALID_STATE; }
+    }, const_cast<void *>(static_cast<const volatile void *>(std::addressof(action))));
+  }
   // Waits only for bounded owner-side admission, never for a remote result.
   // Success means the core has already snapshotted the request. Failure creates
   // no core call/callback. Each task object has one submission attempt.

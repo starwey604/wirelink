@@ -48,7 +48,15 @@ namespace detail {
 class AsyncCall : public host::RpcTask {
 public:
   void* endpoint{};
-  std::function<bool()> request_cancel;
+  // Stored with the task: admitting an RPC does not allocate a cancellation closure.
+  struct CancelRequest {
+    std::weak_ptr<void> owner;
+    std::weak_ptr<AsyncCall> task;
+    bool (*post)(std::shared_ptr<void>, std::shared_ptr<AsyncCall>) noexcept {};
+    bool operator()() const {
+      return post && post(owner.lock(), task.lock());
+    }
+  } request_cancel;
   std::atomic<bool> submitted{false};
   // Owner-only lifetime/handle; no response matching or timeout table.
   wl_call_handle_t call{};

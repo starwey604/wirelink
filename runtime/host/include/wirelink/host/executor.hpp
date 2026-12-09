@@ -7,7 +7,6 @@
 #include "wirelink/host/clock.hpp"
 #include "wirelink/detail/coalescing_event.hpp"
 #include <atomic>
-#include <deque>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -35,6 +34,9 @@ public:
   // Success owns one command, whose work or shutdown rejection runs on owner.
   // Functions must not throw, block or call stop. Core admission is separate.
   wl_err_t post(Work, Reject = {});
+  // Wait for local execution; owner callbacks run inline without queueing.
+  wl_err_t execute(wl_err_t (*work)(void *, wl_node_t *, uint32_t) noexcept,
+                   void *context) noexcept;
   void notify() noexcept;
   void request_stop() noexcept;
   // Owner callbacks may request_stop, but cannot stop/join or destroy Executor.
@@ -44,7 +46,11 @@ public:
   State state() const noexcept;
   wl_err_t last_error() const noexcept { return last_error_.load(); }
 private:
-  struct Command { Work work; Reject reject; };
+  struct CommandNode;
+  struct AsyncCommand;
+  struct SyncCommand;
+  wl_err_t admission_locked() const noexcept;
+  void enqueue_locked(CommandNode *) noexcept;
   void wake_locked() noexcept;
   bool stopping() const noexcept;
   bool commands(bool reject);
@@ -56,7 +62,8 @@ private:
   wl_clock_t clock_{};
   mutable std::mutex gate_;
   std::mutex join_;
-  std::deque<Command> commands_;
+  CommandNode *head_{}, *tail_{};
+  size_t command_count_{};
   State state_{State::uninitialized};
   std::thread thread_;
   std::thread::id owner_{};

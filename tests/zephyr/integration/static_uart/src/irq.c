@@ -171,6 +171,15 @@ static void fire(void) {
   full_data.pending = true;
   full_data.callback(DEVICE_DT_GET(DT_NODELABEL(fake_uart)), full_data.user_data);
 }
+ZTEST(static_uart_irq, test_dma_cannot_replace_irq_callback) {
+  setup();
+  WL_ZEPHYR_UART_DMA_DEFINE(dma, DEVICE_DT_GET(DT_NODELABEL(fake_uart)), 128U, 64U);
+  wl_transport_t *other = wl_zephyr_uart_dma_transport(&dma.adapter, &dma.config);
+  wl_transport_attach_t info = {.port = &node.port, .stream = &stream, .framing = WL_NODE_COBS_CRC16};
+  zassert_equal(other->ops->attach(other, &info), WL_ERR_BUSY);
+  zassert_ok(wl_node_close(&node, 0));
+}
+
 ZTEST(static_uart_irq, test_staged_rx_physical_tx_and_old_callback) {
   setup();
   uint8_t packet[41];

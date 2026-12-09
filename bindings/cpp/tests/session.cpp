@@ -413,6 +413,17 @@ int main() {
         return WL_ERR_BUSY;
       });
     }) == WL_ERR_BUSY);
+    wl_err_t (*missing)(wl_node_t *, uint32_t) = nullptr;
+    require(client.run(missing) == WL_ERR_INVALID_ARG && client.run(nullptr) == WL_ERR_INVALID_ARG);
+    std::function<wl_err_t(wl_node_t *, uint32_t)> legacy;
+    require(client.run(legacy) == WL_ERR_INVALID_ARG);
+    legacy = [](wl_node_t *, uint32_t) -> wl_err_t { throw std::bad_alloc(); };
+    require(client.run(legacy) == WL_ERR_NO_MEM);
+    const auto move_only = [value = std::make_unique<int>(7)](wl_node_t *, uint32_t) -> wl_err_t {
+      require(*value == 7);
+      throw 7;
+    };
+    require(client.run(move_only) == WL_ERR_INVALID_STATE);
     std::vector<std::shared_ptr<Call>> calls;
     for (int32_t i = 1; i <= 4; ++i) {
       auto call = std::make_shared<Call>(i);
