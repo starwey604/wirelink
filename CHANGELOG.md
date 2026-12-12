@@ -2,14 +2,28 @@
 
 ## 1.0.0
 
-- Size node metadata by route and RX depth. Serialized servers can select
-  `tx_reply_slots = 1;` (CMake: `TX_REPLY_SLOTS 1`) instead of three replies.
-  Regenerate nodes and SDKs with the matching WLC and rebuild consumers;
-  the storage layout changed, but the wire format and bind APIs did not.
-- Use a 32-byte CRC-16 table and allow section GC to discard lease handling
-  from stateless applications.
+- **Compatibility.** Wirelink and WLC 1.0.0 use SemVer instead of separate
+  code generation contract and binding API versions. CMake uses
+  `SameMajorVersion`. Generated C checks `WIRELINK_VERSION_MAJOR` for equality
+  and `WIRELINK_VERSION_MINOR` against the required minimum, matching
+  `wlc inspect` and the manifest. The [1.x policy](docs/README-en.md#compatibility)
+  covers source compatibility for static embedding, not a drop-in shared ABI.
+  Regenerate pre-1.0 nodes and SDKs and rebuild consumers. Use
+  `wirelink_wlc_generate` for both codecs and nodes.
 
-- Adopt SemVer for Wirelink, WLC and generated C. Regenerate pre-1.0 sources and SDKs, then rebuild consumers. Use `wirelink_wlc_generate` for both codecs and nodes. See [compatibility](docs/README-en.md#compatibility).
+- **Firmware footprint.** Size endpoint metadata by role and RX metadata by
+  slot count. Serialized servers can set `tx_reply_slots = 1;` instead of the
+  default 3. Separate session operations let `--gc-sections` discard lease
+  handling on stateless nodes. CRC-16 now uses a 32-byte nibble table.
+  The storage layout changed; the wire format and bind APIs did not.
+
+- **USB EP0 vendor control.** Use [`usb_ctrl`](docs/porting-adapters.md) for
+  low-rate RPCs. The pure C11 host uses libusb-1.0 or injected
+  `wl_usb_ctrl_io_t` callbacks. Zephyr exposes a zero-endpoint `FF/57/43`
+  interface on standalone or composite devices, using no additional packet
+  memory (0 B PMA). Generate a client with `wlc sdk --transport usb_ctrl`.
+- **Link loss.** Session nodes release a request waiting for a reply slot
+  and purge stale queued RX frames, even while waiting for OPEN.
 
 - Host `Executor::execute` and callable `Session::run` borrow synchronous work
   until it returns. Cross-thread sends and RPC admission share the bounded

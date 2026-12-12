@@ -27,6 +27,8 @@ Omit `TRANSPORT` to attach only the generated protocol. Use `ALL_NODES` instead 
 
 Zephyr loads the helper with the Wirelink module, so an application can call `wirelink_target_schema(app device.wl NODE reader)` after `find_package(Zephyr)`. Kconfig selects the actual adapters. An enabled IRQ, DMA or experimental polling UART defaults to COBS/CRC16 when USB Bulk is off. USB Bulk rounds the size of each RX slot up to a multiple of 512 bytes when IRQ and DMA UART are both off. Explicit `FRAMING` and `RX_UNIT_ALIGN` take precedence.
 
-The helper links `<target>_wirelink_protocol` privately (or with `INTERFACE` scope for an interface library). Set `PROTOCOL_TARGET` to name the library or `SCOPE PUBLIC` to expose it to consumers of a library. Use `SCHEMA path` as an alternative to the positional path; `PREVIOUS`, `OUTPUT_DIR`, `WLC_EXECUTABLE`, `RX_SLOTS` (2, 4, 8), and `RX_UNIT_ALIGN` (1, 64, 512) are passed to generation.
+The helper links `<target>_wirelink_protocol` privately (or with `INTERFACE` scope for an interface library). Set `PROTOCOL_TARGET` to name the library or `SCOPE PUBLIC` to expose it to consumers of a library. Use `SCHEMA path` as an alternative to the positional path; `PREVIOUS`, `OUTPUT_DIR`, `WLC_EXECUTABLE`, `RX_SLOTS` (2, 4, 8), and `RX_UNIT_ALIGN` (1, 32, 64, 512) are passed to generation.
+
+For serialized RPC servers, `TX_REPLY_SLOTS 1` overrides the default `tx_reply_slots = 3;`. The next request waits until the previous reply drains. Nodes without `serve` routes allocate no reply slots.
 
 See the [CLI and CMake reference in Simplified Chinese](/wirelink/zh-cn/concepts/wlc-and-cmake/).

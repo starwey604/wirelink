@@ -65,7 +65,7 @@ jobs:
           cmake --build c-core-consumer-build --parallel
           ctest --test-dir c-core-consumer-build --output-on-failure
   serial-usb:
-    name: Serial and USB adapters (${{ matrix.os }})
+    name: Serial, USB bulk and EP0 control (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -92,6 +92,7 @@ jobs:
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DWIRELINK_BUILD_ASTRIAL_ADAPTER=ON -DWIRELINK_BUILD_ASTRIAL_USB_ADAPTER=ON
+          -DWIRELINK_BUILD_USB_CTRL_ADAPTER=ON
           -DWIRELINK_ASTRIAL_SOURCE_DIR=${{ github.workspace }}/.tools/astrial
           -DASTRIAL_BUILD_EXAMPLES=OFF -DASTRIAL_IO_URING=OFF
       - name: Configure (Windows)
@@ -99,10 +100,11 @@ jobs:
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DWIRELINK_BUILD_ASTRIAL_ADAPTER=ON -DWIRELINK_BUILD_ASTRIAL_USB_ADAPTER=ON
+          -DWIRELINK_BUILD_USB_CTRL_ADAPTER=ON
           -DWIRELINK_ASTRIAL_SOURCE_DIR=${{ github.workspace }}/.tools/astrial
           -DASTRIAL_BUILD_EXAMPLES=OFF -DASTRIAL_IO_URING=OFF
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_MANIFEST_FEATURES=astrial-usb
+          -DVCPKG_TARGET_TRIPLET=x64-windows "-DVCPKG_MANIFEST_FEATURES=astrial-usb;usb-ctrl"
       - name: Build and test controlled packet boundaries
         run: |
           cmake --build build --config Release --parallel
@@ -124,12 +126,15 @@ jobs:
       - uses: ./.github/actions/setup-wlc
         with:
           ref: ${{ inputs.wlc_ref }}
+      - name: Install libusb for the generated EP0 session test
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DWIRELINK_BUILD_USB_CTRL_ADAPTER=ON
           -DWIRELINK_BUILD_CPP_BINDINGS=ON
           -DWIRELINK_WLC_EXECUTABLE=${{ env.WIRELINK_WLC_EXECUTABLE }}
       - name: Build and test

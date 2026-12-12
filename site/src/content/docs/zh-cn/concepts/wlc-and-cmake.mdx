@@ -19,7 +19,7 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
 | :--- | :--- |
 | **`wlc compile app.wl --node <name> --out-dir <dir>`** | 为指定的单个节点角色生成 `<stem>.h`、`<stem>.c` 和 `<stem>_manifest.json` |
 | **`wlc compile app.wl --all-nodes --out-dir <dir>`** | 将 `.wl` 中的所有节点同时生成到同一对 `.h/.c` 中（常用于同进程双端回环测试） |
-| **`wlc sdk app.wl --node <client> --name <pkg> --out-dir <dir>`** | 为含 `call` 的客户端节点生成完整的 C++20 与 Python UDP 客户端 SDK 工程 |
+| **`wlc sdk app.wl --node <client> --name <pkg> --out-dir <dir>`** | 生成 C++20 与 Python 客户端 SDK；`--transport` 可选 `udp`（默认）、`serial`、`usb_bulk`、`usb_ctrl` |
 | **`wlc validate app.wl [--previous old.wl]`** | 校验语法、编号冲突及（可选）与上一版 `.wl` 的协议升级兼容性，不生成文件 |
 | **`wlc plan app.wl [--node <name> \| --all-nodes]`** | 在终端打印详细的编码布局规划、各节点路由方向与计算出的帧长上限字节数 |
 | **`wlc dependencies app.wl`** | 列出该 `.wl` 及其传递 `import` 的所有依赖文件路径（供构建系统自动追踪重编） |
@@ -77,6 +77,8 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
 
 `TRANSPORT usb_ctrl` 链接 `Wirelink::usb_ctrl`（C11 + libusb-1.0），使用 `native` 和默认 `MAX_PAYLOAD 252`，不需要 Bulk 对齐。构建时开启 `WIRELINK_BUILD_USB_CTRL_ADAPTER`。
 
+串行处理 RPC 的服务端可传 `TX_REPLY_SLOTS 1` 覆盖默认的 `tx_reply_slots = 3;`。上一回复发送完毕后才处理下一请求。没有 `serve` 路由的节点不分配回复槽。
+
 `TRANSPORT serial` 默认使用 `FRAMING cobs_crc16`；`TRANSPORT usb_bulk` 默认使用 `RX_UNIT_ALIGN 512`（每个 RX 槽的字节数取整到 512 的倍数）。显式设置优先。可以用 `SCHEMA path` 代替位置参数，用 `PREVIOUS old.wl` 校验兼容性，也可以传入 `RX_SLOTS`、`OUTPUT_DIR` 或 `WLC_EXECUTABLE`。
 
 生成库默认名为 `<target>_wirelink_protocol`，可用 `PROTOCOL_TARGET` 改名。默认链接范围为 `PRIVATE`（接口库为 `INTERFACE`）；如果库的公共头文件包含生成头文件，请传 `SCOPE PUBLIC`。
@@ -97,7 +99,8 @@ cmake -S . -B build/host -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc
 | :--- | :---: | :--- |
 | `WIRELINK_BUILD_EXAMPLES` | 顶层 `ON` | 按当前可用依赖自动构建对应示例（依赖缺失时输出清晰状态提示） |
 | `WIRELINK_BUILD_UDP_ADAPTER` | `OFF` | 显式要求构建 `Wirelink::udp`（仅需 C11 编译器和系统套接字） |
-| `WIRELINK_BUILD_ASTRIAL_ADAPTER` / `WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` | `OFF` | 分别构建主机串口组件 `serial` 和 USB 组件 `usb` |
+| `WIRELINK_BUILD_ASTRIAL_ADAPTER` / `WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` | `OFF` | 分别构建主机串口组件 `serial` 和 USB Bulk 组件 `usb` |
+| `WIRELINK_BUILD_USB_CTRL_ADAPTER` | `OFF` | 构建 C11 主机 EP0 控制组件 `usb_ctrl`（需 libusb-1.0） |
 | `WIRELINK_BUILD_CPP_BINDINGS` | `OFF` | 构建 C++20 `Session` 绑定（自动启用宿主运行时与 UDP 适配器） |
 | `WIRELINK_BUILD_BENCHMARKS` | `OFF` | 按可用依赖构建性能与体积基准目标 |
 | `WIRELINK_INSTALL` | 顶层 `ON` | 生成安装规则与 `find_package(Wirelink CONFIG)` 包文件 |

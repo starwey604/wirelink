@@ -1,6 +1,6 @@
 # Wirelink
 
-[English](README-en.md) · [工程文档](docs/README.md) · [WLC 编译器手册](wlc/README.md) · [在线交互式文档](https://docs.silkenkite.ink/wirelink/)
+[English](README-en.md) · [工程文档](docs/README.md) · [WLC 编译器手册](https://github.com/starwey604/wlc) · [在线交互式文档](https://docs.silkenkite.ink/wirelink/)
 
 面向嵌入式 MCU（裸机 / RTOS / Zephyr）与上位机的 **纯 ISO C11、零堆分配（0 `malloc`）** 通信中间件。
 
@@ -39,19 +39,23 @@ node arm { serve MoveJoint; }
 ### 第二步：用 `wlc` 生成下位机 C11 节点与上位机 SDK
 
 ```sh
-# 1. 在仓库根目录构建 WLC 编译器
-cargo build --release --locked --manifest-path wlc/Cargo.toml
+# 1. 从 Wirelink 根目录构建同级的 WLC 仓库（若检出到子目录，改用 wlc）
+WLC_DIR=../wlc
+cargo build --release --locked --manifest-path "$WLC_DIR/Cargo.toml"
+export PATH="$PWD/$WLC_DIR/target/release:$PATH"
 
 # 2. 为下位机 MCU 固件生成服务端 C11 代码（--node arm）
-wlc/target/release/wlc compile examples/01_rpc/arm_control.wl \
+wlc compile examples/01_rpc/arm_control.wl \
   --node arm --out-dir build/arm
 
 # 3. 为上位机生成 Python / C++20 客户端 SDK（--node controller）
-wlc/target/release/wlc sdk examples/01_rpc/arm_control.wl \
+wlc sdk examples/01_rpc/arm_control.wl \
   --node controller --name arm_control --out-dir build/arm-sdk
 ```
 
 *(提示：若想在同一个 C 进程内同时运行 `controller` 和 `arm` 做本地回环测试，将 `--node arm` 替换为 `--all-nodes` 即可；在 CMake 工程中可直接使用 `wirelink_target_schema(app arm_control.wl NODE arm)` 或 `ALL_NODES` 自动管理生成与依赖追踪。)*
+
+SDK 默认使用 UDP。若复合 USB 设备没有空余端点，可在 `wlc sdk` 命令中加 `--transport usb_ctrl`，通过 EP0 发送低频 RPC。Zephyr 的 `FF/57/43` 接口不占额外端点或 PMA。纯 C11 主机启用 `WIRELINK_BUILD_USB_CTRL_ADAPTER=ON` 并安装 libusb-1.0；构建 SDK 时还需启用 `WIRELINK_BUILD_CPP_BINDINGS=ON`。详见 [USB EP0 接入指南](docs/porting-adapters.md#usb-ep0在复合设备上增加控制通道)。
 
 ### 第三步：在下位机实现业务函数，从上位机或 C 客户端调用
 
@@ -127,8 +131,8 @@ ctest --test-dir build/core --output-on-failure
 
 ## 实测静态体积：完整通信装配账本
 
-基于 GCC 16.2.1（x86-64，`-std=c11 -Os -ffunction-sections -fdata-sections`）：
-- **核心库代码体积**：`src/*.c` 全部 14 个目标文件未裁剪总和为 `.text = 28,327 B`、`.rodata = 1,765 B`、`.data = 136 B`、`.bss = 4 B`（实际链接固件开启 `--gc-sections` 后会自动剔除未使用的流分帧器与辅助模块）。
+使用 `python3 benchmarks/footprint/footprint.py --no-digests` 测量（x86-64，GCC 16.2.1，`-Os`）：
+- **核心库代码体积**：`src/*.c` 全部 14 个目标文件未裁剪总和为 `.text = 28,395 B`、`.rodata = 1,765 B`、`.data = 136 B`、`.bss = 4 B`（实际链接固件开启 `--gc-sections` 后会自动剔除未使用的流分帧器与辅助模块）。
 - **完整双向节点装配总 RAM**：节点已内嵌端口、双 RX 接收槽及所选分帧器。下表包含这些成员和串口示例额外的 FIFO：
 
 | 完整通信装配方案 | 实测总 RAM | 包含的静态组件 |
@@ -150,7 +154,7 @@ ctest --test-dir build/core --output-on-failure
   3. [03 复杂数据类型与模块拆分](site/src/content/docs/zh-cn/learn/03-data-and-composition.mdx)
   4. [04 并发调用、取消与长任务](site/src/content/docs/zh-cn/learn/04-concurrency-and-patterns.mdx)
   5. [05 跨语言上位机：Python 与 C++20 SDK](site/src/content/docs/zh-cn/learn/05-transports-and-host-sdk.mdx)
-- **[WLC 语言、CLI 与生成 API 手册](wlc/README.md)**：`.wl` 类型系统、`node` 配置、生成的 C11 函数签名与 CMake 集成。
+- **[WLC 语言、CLI 与生成 API 手册](https://github.com/starwey604/wlc)**：`.wl` 类型系统、`node` 配置、生成的 C11 函数签名与 CMake 集成。
 - **[驱动移植指南（UART / USB / UDP / SPI）](docs/porting-adapters.md)**：同步整帧发送与异步零拷贝 DMA 租约。
 - **[二进制线协议规范](docs/wire-format.md)**：4B 帧头、8/12B RPC 子头、TLV / Positional-v1 与 COBS+CRC16 字节图解。
 - **[开发与验证指南](docs/development.md)**：目录职责、测试矩阵、Zephyr Twister、libFuzzer 与体积验收命令。

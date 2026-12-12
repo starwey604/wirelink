@@ -9,10 +9,10 @@
 | 目录 | 定位与职责 | 核心约束 |
 | --- | --- | --- |
 | [`src/`](../src/) · [`include/wirelink/`](../include/wirelink/) | 纯 ISO C11 核心运行库 | **严禁**引入 OS、驱动、线程、时钟读取与动态内存分配（`-Wall -Wextra -Wpedantic -Werror`） |
-| [`adapters/`](../adapters/) | 硬件与传输适配器（`zephyr/`、`udp/`、`astrial/`、`astrial_usb/`） | 通过 `wl_transport_t` 绑定节点，用端口或字节 FIFO 提交 I/O |
+| [`adapters/`](../adapters/) | 硬件与传输适配器（`zephyr/`、`udp/`、`usb_ctrl/`、`linux_spi/`、`astrial/`、`astrial_usb/`） | 通过 `wl_transport_t` 绑定节点，用端口或字节 FIFO 提交 I/O |
 | [`runtime/`](../runtime/) | 执行期封装：`host/`（C++20 Executor/Session）、`platform/`、`zephyr/`（静态锁存 waiter） | 不得与核心维护第二套并行 RPC 状态机 |
-| [`bindings/cpp/`](../bindings/cpp/) | 自持式 C++20 UDP 客户端底层支持库 | 配合 `wlc sdk` 生成包使用 |
-| [`wlc/`](../wlc/) | 独立 Rust Schema 编译器（词法/语义/Plan/生成引擎与 SDK 打包） | 生成代码引擎位于 `wlc/src/codegen/`；保持输出字节 100% 确定性 |
+| [`bindings/cpp/`](../bindings/cpp/) | 自持式 C++20 客户端底层支持库 | 配合 `wlc sdk` 生成包使用 |
+| [`wlc/`](https://github.com/starwey604/wlc) | 独立 Rust Schema 编译器（词法/语义/Plan/生成引擎与 SDK 打包） | 生成代码引擎位于 `wlc/src/codegen/`；保持输出字节 100% 确定性 |
 | [`examples/`](../examples/) | 教学示例与 SDK 演示（`00_telemetry` ~ `07_device_sdk`、`bare_metal_loopback.c`） | 文档锚点源码由 `tests/tutorials/doc_sources.py` 自动校验 |
 | [`samples/zephyr/`](../samples/zephyr/) | Zephyr RTOS 平台独立工程示例 | 覆盖 `endpoint_clock`、`composed_services`、`rpc_usability`、`session`、`udp_peer` 等 |
 | [`tests/`](../tests/) | 测试矩阵：`core/`、`packet_tools/`、`package/`、`tutorials/`、`zephyr/`、`fixtures/` | `tests/fixtures/wlc/generated/` 保留兼容演化验证基线 |
@@ -45,13 +45,13 @@ ctest --test-dir build/core --output-on-failure
 
 ### 2. 编译 Rust 编译器 `wlc` 并运行编译器测试
 
-WLC 是独立 Cargo 项目。用 `wlc --version` 查看编译器版本。CI 使用 stable Rust。
+WLC 是独立 Cargo 项目。以下命令在 WLC 仓库根目录执行。用 `wlc --version` 查看编译器版本。CI 使用 stable Rust。
 
 ```sh
-cargo fmt --manifest-path wlc/Cargo.toml --check
-cargo clippy --manifest-path wlc/Cargo.toml --all-targets --all-features -- -D warnings
-cargo test --manifest-path wlc/Cargo.toml
-cargo build --release --manifest-path wlc/Cargo.toml
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --locked
+cargo build --release --locked
 ```
 
 ### 3. 全量生成教程、Host Owner 与 C++/Python SDK 验证
@@ -67,7 +67,9 @@ cmake --build build/all --parallel
 ctest --test-dir build/all --output-on-failure
 ```
 
-主机串口、USB 分别用原有选项 `WIRELINK_BUILD_ASTRIAL_ADAPTER`、`WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` 构建。安装后使用组件名 `serial`、`usb`，目标为 `Wirelink::serial`、`Wirelink::usb`；适配器的头文件路径不变。使用 `wirelink_target_schema(reader device.wl NODE reader TRANSPORT usb_bulk)` 即可将生成协议和 USB 传输链接到已有目标 `reader`。详见 [WLC 与 CMake 集成](../site/src/content/docs/zh-cn/concepts/wlc-and-cmake.mdx)。
+主机 USB EP0 控制传输用 `WIRELINK_BUILD_USB_CTRL_ADAPTER=ON` 构建，依赖 libusb-1.0；安装后纯 C11 项目即可使用 `Wirelink::usb_ctrl`。
+
+主机串口、USB Bulk 分别用选项 `WIRELINK_BUILD_ASTRIAL_ADAPTER`、`WIRELINK_BUILD_ASTRIAL_USB_ADAPTER` 构建。安装后使用组件名 `serial`、`usb`，目标为 `Wirelink::serial`、`Wirelink::usb`；适配器的头文件路径不变。使用 `wirelink_target_schema(reader device.wl NODE reader TRANSPORT usb_bulk)` 即可将生成协议和 USB 传输链接到已有目标 `reader`。详见 [WLC 与 CMake 集成](../site/src/content/docs/zh-cn/concepts/wlc-and-cmake.mdx)。
 
 安装 Wirelink 后，构建 `examples/06_bindings` 与 `examples/07_device_sdk`，并运行各自的测试。消费端检查见 [tests/package](../tests/package/)。
 

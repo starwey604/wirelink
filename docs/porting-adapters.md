@@ -1,6 +1,6 @@
 # 接入同步与异步物理链路
 
-[文档总览](README.md) · [节点与生成 API](../wlc/README.md) · [packet_port.h](../include/wirelink/packet_port.h) · [packet_stream.h](../include/wirelink/packet_stream.h)
+[文档总览](README.md) · [节点与生成 API](https://github.com/starwey604/wlc) · [packet_port.h](../include/wirelink/packet_port.h) · [packet_stream.h](../include/wirelink/packet_stream.h)
 
 Wirelink 核心不读取时钟，也不运行线程、ISR、DMA 或 socket。节点内置端口、默认双 RX 槽和所选流连接器。同步发送使用 `<node>_bind_sync` 绑定整帧写函数。异步驱动使用 `<node>_bind` 绑定提交和唤醒回调，USB Bulk 可指定满足硬件步长要求的外部 RX 槽。
 
@@ -122,7 +122,7 @@ UART 等流式链路使用节点内的 `wl_packet_stream_t`，可按需增加 `w
 ### USB EP0：在复合设备上增加控制通道
 
 当其他功能已经用完端点时，选用 [`usb_ctrl` v1](wire-format.md#五usb-ep0-厂商控制传输-v1usb_ctrl)。
-它复用 EP0，适合配置和低频 RPC。主机需安装 libusb-1.0，构建时启用
+它复用 EP0，不占额外端点或 PMA，适合配置和低频 RPC。主机需安装 libusb-1.0，构建时启用
 `WIRELINK_BUILD_USB_CTRL_ADAPTER=ON`，C11 工程即可使用：
 
 ```cmake
@@ -136,7 +136,7 @@ wirelink_target_schema(controller device.wl NODE controller TRANSPORT usb_ctrl)
 `wl_usb_ctrl_open(&adapter, &cfg)` 只认当前配置中唯一的 FF/57/43 零端点接口，
 只申请该接口，不解绑内核驱动、不改配置。它验证版本及两个方向的 MTU，再发接口 RESET。
 把 `wl_usb_ctrl_transport(adapter)` 传给节点绑定函数，节点关闭且静默后调用 `wl_usb_ctrl_close(adapter)`。
-注入 `io` 时适配器复制回调表；调用方须保持 `user` 有效直到最后一次同步 I/O 返回并调用可选的 `close`。
+通过 `cfg.io` 注入 `wl_usb_ctrl_io_t` 时，适配器复制回调表；调用方须保持 `user` 有效直到最后一次同步 I/O 返回并调用可选的 `close`。
 
 主机 owner 依据 `wl_node_readiness` 调度 `wl_node_step`。写后立即尝试读取，每轮最多读四帧，
 RX 满时停止读取。空读间隔从 1、2、4、8 毫秒递增至 `idle_poll_ms`（默认 16 毫秒）。

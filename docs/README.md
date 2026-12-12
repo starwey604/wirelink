@@ -1,12 +1,12 @@
 # Wirelink 中文工程文档导航
 
-[返回仓库首页](../README.md) · [English](README-en.md) · [WLC 编译器与 Schema 手册](../wlc/README.md) · [在线交互式教程站点 (`site/`)](../site/)
+[返回仓库首页](../README.md) · [English](README-en.md) · [WLC 编译器与 Schema 手册](https://github.com/starwey604/wlc) · [在线交互式教程站点 (`site/`)](../site/)
 
 本目录收录了 Wirelink 的核心工程文档。如果你是第一次接触 Wirelink，推荐先阅读仓库首页的 **[三步打通上下位机通信](../README.md)** 或浏览 [`site/`](../site/) 下的 **5 篇实践教程**与 **传输适配器文档**。
 
 | 核心文档 | 适合谁读？ | 你能在这里查到什么？ |
 | :--- | :--- | :--- |
-| **[WLC 与 Schema 语言指南](../wlc/README.md)** | 应用与固件开发者 | `.wl` 类型系统、有界字符串 `string<N>`、可选字段 `optional`、`node` 配置、生成的 C11 函数签名与 CMake 集成 |
+| **[WLC 与 Schema 语言指南](https://github.com/starwey604/wlc)** | 应用与固件开发者 | `.wl` 类型系统、有界字符串 `string<N>`、可选字段 `optional`、`node` 配置、生成的 C11 函数签名与 CMake 集成 |
 | **[传输层驱动移植指南](porting-adapters.md)** | MCU 驱动 / BSP 工程师 | 同步发送函数、串口 `rx_feed` 留尾规则和异步零拷贝 DMA 租约 |
 | **[二进制线协议规范](wire-format.md)** | 协议调试、抓包分析者 | 4B 小端帧头、8/12B RPC 子头、Schema-v1 TLV / Positional-v1 与 COBS+CRC16 字节级布局 |
 | **[开发与验证指南](development.md)** | 核心贡献者、CI 维护者 | 仓库模块红线、CMake / Cargo / Zephyr Twister / Fuzz / 静态 RAM 体积测算与全量测试命令 |
