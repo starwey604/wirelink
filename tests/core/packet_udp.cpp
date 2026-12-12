@@ -8,6 +8,7 @@
 
 struct Peer {
   wl_node_t node{};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_packet_stream_t stream{};
   uint8_t rx[2][256]{}, tx_wire[256]{};
   wl_udp_t *udp{};
@@ -18,6 +19,7 @@ struct Peer {
     assert(wl_udp_open(&udp, &config, nullptr) == WL_OK && wl_udp_local_port(udp));
     transport = wl_udp_transport(udp);
     wl_node_layout_t layout{};
+    layout.rx_meta = rx_meta;
     layout.rx_storage = &rx[0][0];
     layout.rx_storage_size = sizeof(rx);
     layout.rx_frame_max = 200;
@@ -28,7 +30,8 @@ struct Peer {
     if (role != WL_SESSION_NONE) {
       layout.session = &session;
       layout.session_config = {role, 100, nullptr,
-          [](void *p, uint32_t, wl_session_close_reason_t r) { static_cast<Peer *>(p)->reason = r; }, this};
+          [](void *p, uint32_t, wl_session_close_reason_t r) { static_cast<Peer *>(p)->reason = r; },
+          this, &wl_endpoint_session_ops};
     }
     static const wl_node_stream_ops_t cobs_ops{
       wl_packet_stream_cobs_crc16_init, wl_packet_stream_cobs_crc16_submit,

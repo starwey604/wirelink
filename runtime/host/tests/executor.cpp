@@ -14,6 +14,8 @@ using wirelink::host::Executor;
 #define require(value) do { if (!(value)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #value); std::abort(); } } while (0)
 struct Context : wl_transport_t {
   wl_node_t node{};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_endpoint_metadata_t metadata;
   uint8_t rx[2][64]{}, tx[WL_ENDPOINT_TX_COUNT][64]{};
   wl_transport_ops_t operations{};
   Executor owner;
@@ -27,8 +29,9 @@ static void bind(Context &context, uint32_t instance) {
     return WL_PACKET_BUSY;
   };
   wl_node_layout_t layout{};
+  layout.rx_meta = context.rx_meta;
   layout.instance = instance;
-  layout.storage = wl_endpoint_storage_uniform(&context.tx[0][0], sizeof(context.tx[0]));
+  layout.storage = wl_endpoint_storage_uniform(&context.tx[0][0], sizeof(context.tx[0]), &context.metadata);
   layout.rx_storage = &context.rx[0][0];
   layout.rx_storage_size = sizeof(context.rx);
   layout.rx_wire_max = 63;

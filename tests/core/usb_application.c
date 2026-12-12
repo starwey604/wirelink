@@ -82,11 +82,14 @@ static void status(int code, uint64_t next) {
   CHECK(value.has_code && value.code == code && value.has_next_offset && value.next_offset == next);
 }
 int main(void) {
-  wl_packet_config_t packet = {.instance = 1234, .rx_storage = &rx[0][0],
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  static wl_endpoint_metadata_t metadata;
+  wl_packet_config_t packet = {
+    .rx_meta = rx_meta, .instance = 1234, .rx_storage = &rx[0][0],
     .rx_unit_size = sizeof(rx[0]), .rx_storage_size = sizeof(rx), .submit = send};
   CHECK(wl_packet_init(&port, &packet) == WL_OK);
   wl_endpoint_config_t config = {.port = &port,
-    .storage = wl_endpoint_storage_uniform(&snapshots[0][0], sizeof(snapshots[0])),
+    .storage = wl_endpoint_storage_uniform(&snapshots[0][0], sizeof(snapshots[0]), &metadata),
     .route = usb_sample_route, .user = &app};
   CHECK(wl_endpoint_init(&core, &config) == WL_OK);
   /* Full-size opaque echo is independent of the unbounded/public schema. */

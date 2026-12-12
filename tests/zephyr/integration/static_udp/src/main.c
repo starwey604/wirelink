@@ -60,11 +60,13 @@ static void setup(const wl_node_stream_ops_t *ops, bool learn_peer, bool session
                                    .learn_peer = learn_peer,
                                    .service_budget = 4,
                                    .clock = {now, NULL}};
-  wl_node_layout_t layout = {.instance = ++instance, .rx_storage = rx[0], .rx_storage_size = sizeof(rx),
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_node_layout_t layout = {
+      .rx_meta = rx_meta, .instance = ++instance, .rx_storage = rx[0], .rx_storage_size = sizeof(rx),
       .rx_frame_max = 64U, .rx_wire_max = 64U, .tx_frame_max = 64U, .tx_wire_max = 64U, .has_tx = 1U};
   if (session_server) {
     layout.session = &session;
-    layout.session_config = (wl_endpoint_session_config_t){.role = WL_SESSION_SERVER, .lease_ms = 1000};
+    layout.session_config = (wl_endpoint_session_config_t){.ops = &wl_endpoint_session_ops, .role = WL_SESSION_SERVER, .lease_ms = 1000};
   }
   if (ops) {
     layout.stream = &stream;

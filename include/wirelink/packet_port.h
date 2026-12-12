@@ -53,9 +53,16 @@ typedef wl_packet_submit_t (*wl_packet_sink_fn)(
     void *, const uint8_t *, size_t, wl_packet_token_t);
 typedef void (*wl_packet_notify_fn)(void *);
 
+/* Published with the slot bytes by write_cursor, reclaimed by read_cursor. */
+typedef struct {
+  size_t length;
+  uint32_t sequence;
+} wl_packet_rx_meta_t;
+
 typedef struct {
   uint32_t instance; /* Nonzero, unique across reinitialization. */
   uint8_t rx_slots; /* 0 selects the default; otherwise 2, 4, or 8. */
+  wl_packet_rx_meta_t *rx_meta; /* rx_slots entries, same lifetime as rx_storage. */
   uint8_t *rx_storage;
   size_t rx_unit_size;
   size_t rx_storage_size;
@@ -88,8 +95,6 @@ struct wl_packet_port {
   wl_atomic_bool_t claim_active;
   wl_atomic_bool_t activity;
   uint8_t rx_mask;
-  size_t lengths[WL_PACKET_RX_SLOTS_MAX];
-  uint32_t rx_sequences[WL_PACKET_RX_SLOTS_MAX];
   uint32_t claim_sequence;
   uint32_t claim_cursor;
   size_t claim_capacity;

@@ -5,7 +5,9 @@ int main() {
   wirelink::host::Executor executor;
   wl_node_t node{};
   uint8_t rx[2][64];
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_node_layout_t layout{};
+  layout.rx_meta = rx_meta;
   layout.rx_storage = rx[0];
   layout.rx_storage_size = sizeof(rx);
   layout.rx_frame_max = layout.rx_wire_max = sizeof(rx[0]) - 1;

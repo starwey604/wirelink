@@ -6,6 +6,8 @@
 /* A tool sends one raw message at a time. Its reply is owned until read. */
 static struct {
   wl_node_t node;
+  wl_endpoint_tx_t tx_meta;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_packet_stream_t stream;
   uint8_t rx[2][2112], tx[EXAMPLE_PACKET_TOOL_FRAME], wire[2112];
   uint8_t reply[EXAMPLE_PACKET_TOOL_PAYLOAD];
@@ -32,7 +34,9 @@ wl_err_t example_packet_tool_bind(uint32_t instance, int serial, wl_transport_t 
   };
   const size_t bound = serial ? wl_packet_stream_cobs_crc16_bound(sizeof(owner.tx)) : sizeof(owner.tx);
   wl_node_layout_t layout = {
-    .instance = instance, .storage = {.message = owner.tx, .message_capacity = sizeof(owner.tx)},
+    .rx_meta = owner.rx_meta,
+    .instance = instance, .storage = {.tx = &owner.tx_meta, .tx_capacity = 1U,
+        .message = owner.tx, .message_capacity = sizeof(owner.tx)},
     .route = route, .rx_storage = &owner.rx[0][0], .rx_storage_size = sizeof(owner.rx),
     .rx_frame_max = sizeof(owner.tx), .tx_frame_max = sizeof(owner.tx),
     .rx_wire_max = (uint16_t)bound, .tx_wire_max = (uint16_t)bound, .has_tx = 1,

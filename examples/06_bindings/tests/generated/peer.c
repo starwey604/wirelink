@@ -254,14 +254,17 @@ static wl_err_t calculator_peer_bind_impl(calculator_peer_node_t *self, uint32_t
   const wl_node_layout_t layout = {
     .instance = instance, .has_tx = 1, .rx_slots = 2U,
     .route = calculator_peer_route, .user = user,
+    .rx_meta = self->rx_meta,
     .rx_storage = &self->rx[0][0], .rx_storage_size = sizeof(self->rx),
     .rx_frame_max = CALCULATOR_PEER_RX_FRAME_MAX, .tx_frame_max = CALCULATOR_PEER_TX_FRAME_MAX,
     .rx_wire_max = CALCULATOR_PEER_RX_WIRE_MAX, .tx_wire_max = CALCULATOR_PEER_TX_WIRE_MAX,
     .rx_routes = calculator_peer_rx_routes, .rx_route_count = 1U,
     .storage = {
-          .requests = NULL, .request_stride = 0U,
-          .replies = &self->replies[0][0], .reply_stride = 20U,
-          .message = NULL, .message_capacity = 0U,
+      .tx = self->tx_meta, .tx_capacity = sizeof(self->tx_meta) / sizeof(self->tx_meta[0]),
+      .reply_slots = 3U,
+      .requests = NULL, .request_stride = 0U,
+      .replies = &self->replies[0][0], .reply_stride = 20U,
+      .message = NULL, .message_capacity = 0U,
     }
   };
   return transport != NULL ? wl_node_bind_transport(&self->node, &layout, transport)

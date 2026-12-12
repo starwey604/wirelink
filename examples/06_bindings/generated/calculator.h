@@ -67,6 +67,9 @@ typedef struct calculator_node calculator_node_t;
 typedef wl_err_t (*calculator_tx_write_fn)(calculator_node_t *self, const uint8_t *data, size_t length);
 struct calculator_node {
   wl_node_t node;
+  wl_packet_rx_meta_t rx_meta[2U];
+  wl_endpoint_client_t client;
+  wl_endpoint_tx_t tx_meta[WL_ENDPOINT_CALLS];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t requests[WL_ENDPOINT_CALLS][24];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][CALCULATOR_RX_UNIT_SIZE];
   calculator_tx_write_fn tx_write;

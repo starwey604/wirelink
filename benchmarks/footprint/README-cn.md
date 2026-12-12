@@ -8,7 +8,7 @@ hash；普通尺寸比较使用 `--no-digests` 省略完整性摘要。
 不能因可选对象存在就认为 native 内核仍承担旧执行成本。
 
 C 探针读取已提交生成的 demo node 实际布局，以及 port、stream、byte FIFO、
-call handle 尺寸。三种示例装配将节点字节分到 port、双 RX 槽、stream、TX 缓冲和节点其余存储（含成员对齐填充）。native 直接采用 `sizeof(demo_node_t)`。流节点按生成布局的相同前缀、所选连接器的收发上限与各成员的 ABI 对齐要求计算；每个 RX 槽多留一个字节。串口示例另外计入 FIFO 对象和字节暂存。
+call handle 尺寸。三种示例装配将节点字节分到 port、双 RX 槽、stream、TX 缓冲和节点其余存储（含每槽 RX 元数据、按角色分配的 TX 与调用记录和成员对齐填充）。native 直接采用 `sizeof(demo_node_t)`。流节点按生成布局的相同前缀、所选连接器的收发上限与各成员的 ABI 对齐要求计算；每个 RX 槽多留一个字节。串口示例另外计入 FIFO 对象和字节暂存。
 外层结构 padding、驱动对象不计入这些分项。
 
 探针的源码对象总和不含 demo codec 的代码。实际产品 text／rodata／RAM 和全程序

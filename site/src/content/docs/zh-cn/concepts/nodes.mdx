@@ -43,8 +43,9 @@ node device {
 | **`framing`** | `native` | `native`<br/>`cobs_crc16`<br/>`length16`<br/>`length16_crc16` | • **UDP / USB Bulk / 自带包边界队列**：使用默认 `native`<br/>• **UART 串口 / USB CDC 虚拟串口**：使用 `cobs_crc16`（自带 `0x00` 边界与 CRC16 校验）<br/>• **板内可靠字节流通道**：使用 `length16`（2 字节小端长度头，无 CRC）；需要校验前缀与帧体时选 `length16_crc16` |
 | **`codec`** | `schema_v1` | `schema_v1`<br/>`positional_v1` | • **需要字段演化或用于 RPC**：使用默认 `schema_v1`<br/>• **高频单向遥测压榨带宽**：使用 `positional_v1`（省去字段 Tag，双方布局需一致） |
 | **`handlers`** | `static` | `static`<br/>`dynamic` | • **常规固件**：使用默认 `static`（直接链接同名业务函数）<br/>• **需要在运行时传入回调表**：使用 `dynamic` |
-| **`rx_slots`** | `2` | `2`、`4`、`8` | 接收队列可同时保存的帧数，每增加一槽，节点内置缓冲增加 `<N>_RX_UNIT_SIZE` 字节 |
+| **`rx_slots`** | `2` | `2`、`4`、`8` | 接收队列可同时保存的帧数，每增加一槽，增加 `<N>_RX_UNIT_SIZE` 字节缓冲以及一条长度和序号记录 |
 | `rx_unit_align` | `1` | 1、32、64、512 | RX 槽步长按此字节数向上取整 |
+| `tx_reply_slots` | `3` | 1、3 | 所有 `serve` 路由共用。串行请求可选 1，上一回复发送完毕后才处理下一请求；没有 `serve` 时不分配 |
 | `tx_msg_slots` | `1` | 1、2、4 | 普通发送消息共用的槽数；没有 `send` 路由不分配 |
 | `msg_policy` | `block` | `block`、`overwrite` | 普通消息满槽时返回背压，或替换最早排队、尚未提交给驱动的消息 |
 | `tx_priority` | `fifo` | `fifo`、`rpc_first` | 后者优先发送排队的 RPC 请求和回复；均不抢占正在发送的帧 |

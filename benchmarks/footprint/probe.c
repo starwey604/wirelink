@@ -14,7 +14,8 @@ static size_t aligned(size_t size, size_t alignment) {
 
 static void assembly(const char *name, size_t rx_wire, size_t stream_tx, size_t byte_storage) {
   const size_t port = sizeof(wl_packet_port_t);
-  const size_t rx = WL_PACKET_RX_SLOTS * (rx_wire + 1U);
+  const size_t slots = sizeof(((demo_node_t *)0)->rx_meta) / sizeof(wl_packet_rx_meta_t);
+  const size_t rx = slots * (rx_wire + 1U);
   const size_t stream = stream_tx ? sizeof(wl_packet_stream_t) : 0;
   size_t total = sizeof(demo_node_t);
   if (stream_tx) {
@@ -35,7 +36,12 @@ static void assembly(const char *name, size_t rx_wire, size_t stream_tx, size_t 
 }
 int main(void) {
   printf(PREFIX ",probe,2\n");
-  type("wl_endpoint_t", sizeof(wl_endpoint_t)); type("wl_packet_port_t", sizeof(wl_packet_port_t));
+  type("wl_node_t", sizeof(wl_node_t));
+  type("wl_endpoint_t", sizeof(wl_endpoint_t));
+  type("wl_endpoint_call_t", sizeof(wl_endpoint_call_t));
+  type("wl_endpoint_tx_t", sizeof(wl_endpoint_tx_t));
+  type("wl_packet_port_t", sizeof(wl_packet_port_t));
+  type("wl_packet_rx_meta_t", sizeof(wl_packet_rx_meta_t));
   type("wl_packet_stream_t", sizeof(wl_packet_stream_t)); type("wl_byte_fifo_t", sizeof(wl_byte_fifo_t));
   type("demo_node_t", sizeof(demo_node_t)); type("wl_call_handle_t", sizeof(wl_call_handle_t));
   type("wl_packet_loopback_t", sizeof(wl_packet_loopback_t));

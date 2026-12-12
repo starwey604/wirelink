@@ -106,17 +106,19 @@ struct LeaseProbe {
 
   wl_err_t bind(uint8_t role, uint32_t instance, uint32_t lease, wl_transport_t *transport) {
     wl_node_layout_t layout{};
+    layout.rx_meta = probe.rx_meta;
     layout.instance = instance;
     layout.session = &session;
     layout.session_config = {role, lease,
       [](void *p, uint32_t) { ++static_cast<LeaseProbe *>(p)->opens; },
       [](void *p, uint32_t, wl_session_close_reason_t r) { static_cast<LeaseProbe *>(p)->reason = r; },
-      this};
+      this, &wl_endpoint_session_ops};
     layout.rx_storage = probe.rx[0]; layout.rx_storage_size = sizeof(probe.rx);
     layout.rx_frame_max = layout.rx_wire_max = PROBE_RX_FRAME_MAX;
     layout.tx_frame_max = layout.tx_wire_max = PROBE_TX_FRAME_MAX;
     layout.storage = {probe.requests[0], probe.replies[0], probe.message,
-        sizeof(probe.requests[0]), sizeof(probe.replies[0]), sizeof(probe.message), 1U};
+        sizeof(probe.requests[0]), sizeof(probe.replies[0]), sizeof(probe.message), 1U, 3U,
+        &probe.client, probe.tx_meta, WL_ENDPOINT_TX_COUNT};
     layout.route = [](wl_endpoint_t *ep, const wl_wire_frame_t *frame) -> wl_err_t {
       if (frame->kind != WL_WIRE_RPC_REQ) return wl_endpoint_response(ep, frame);
       auto *p = reinterpret_cast<LeaseProbe *>(ep);

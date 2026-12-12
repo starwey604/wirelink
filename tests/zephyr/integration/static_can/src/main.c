@@ -274,7 +274,9 @@ ZTEST(static_can, test_fd_legacy_rx_lengths_and_addresses) {
   /* No route metadata: the single extended filter admits only this peer. */
   static wl_node_t node;
   static uint8_t rx[2][68];
-  wl_node_layout_t layout = {.rx_storage = rx[0], .rx_storage_size = sizeof(rx),
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_node_layout_t layout = {
+      .rx_meta = rx_meta, .rx_storage = rx[0], .rx_storage_size = sizeof(rx),
       .rx_frame_max = 63, .rx_wire_max = 63, .tx_frame_max = 67, .tx_wire_max = 67};
   wl_zephyr_can_config_t cfg = fd_peer(2, 1);
   zassert_ok(can_set_mode(BUS, CAN_MODE_LOOPBACK | CAN_MODE_FD));

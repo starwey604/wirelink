@@ -342,14 +342,17 @@ static wl_err_t calculator_bind_impl(calculator_node_t *self, uint32_t instance,
   const wl_node_layout_t layout = {
     .instance = instance, .has_tx = 1, .rx_slots = 2U,
     .route = calculator_route, .user = NULL,
+    .rx_meta = self->rx_meta,
     .rx_storage = &self->rx[0][0], .rx_storage_size = sizeof(self->rx),
     .rx_frame_max = CALCULATOR_RX_FRAME_MAX, .tx_frame_max = CALCULATOR_TX_FRAME_MAX,
     .rx_wire_max = CALCULATOR_RX_WIRE_MAX, .tx_wire_max = CALCULATOR_TX_WIRE_MAX,
     .rx_routes = calculator_rx_routes, .rx_route_count = 1U,
     .storage = {
-          .requests = &self->requests[0][0], .request_stride = 24U,
-          .replies = NULL, .reply_stride = 0U,
-          .message = NULL, .message_capacity = 0U,
+      .client = &self->client,
+      .tx = self->tx_meta, .tx_capacity = sizeof(self->tx_meta) / sizeof(self->tx_meta[0]),
+      .requests = &self->requests[0][0], .request_stride = 24U,
+      .replies = NULL, .reply_stride = 0U,
+      .message = NULL, .message_capacity = 0U,
     }
   };
   return transport != NULL ? wl_node_bind_transport(&self->node, &layout, transport)

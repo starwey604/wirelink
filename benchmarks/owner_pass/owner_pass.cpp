@@ -10,6 +10,7 @@ using namespace std::chrono_literals;
 struct Fixture : wl_transport_t {
   Executor executor;
   wl_node_t node{};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   uint8_t rx[2][64]{};
   unsigned received{};
   std::mutex gate;
@@ -40,6 +41,7 @@ struct Fixture : wl_transport_t {
     };
     ops = &operations;
     wl_node_layout_t layout{};
+    layout.rx_meta = rx_meta;
     layout.route = route;
     layout.user = this;
     layout.rx_wire_max = 63;

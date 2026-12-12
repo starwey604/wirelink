@@ -45,7 +45,7 @@ WL_HOT_ATTR wl_err_t wl_packet_rx_push(wl_packet_port_t *port,
 wl_err_t wl_packet_init(wl_packet_port_t *port,
                         const wl_packet_config_t *config) {
   if (port == NULL || config == NULL || config->instance == 0U ||
-      config->rx_storage == NULL || config->rx_unit_size == 0U ||
+      config->rx_meta == NULL || config->rx_storage == NULL || config->rx_unit_size == 0U ||
       config->submit == NULL) return WL_ERR_INVALID_ARG;
   const uint8_t slots = config->rx_slots ? config->rx_slots : WL_PACKET_RX_SLOTS;
   if (slots < 2U || slots > WL_PACKET_RX_SLOTS_MAX || (slots & (slots - 1U)) != 0U ||
@@ -138,8 +138,8 @@ WL_HOT_ATTR wl_err_t wl_packet_rx_commit(wl_packet_port_t *port,
     return WL_ERR_INVALID_STATE;
   }
   uint32_t write = port->claim_cursor;
-  port->lengths[write & port->rx_mask] = length;
-  port->rx_sequences[write & port->rx_mask] = port->claim_sequence;
+  port->config.rx_meta[write & port->rx_mask] =
+      (wl_packet_rx_meta_t){length, port->claim_sequence};
   atomic_store_explicit(&port->write_cursor, write + 1U, memory_order_release);
   atomic_store_explicit(&port->claim_active, false, memory_order_release);
   wl_packet_activity(port);
@@ -178,8 +178,8 @@ WL_HOT_ATTR wl_err_t wl_packet_rx_borrow(wl_packet_port_t *port,
   const uint8_t idx = (uint8_t)(read & port->rx_mask);
   *out = (wl_packet_borrow_t){
       .data = port->config.rx_storage + idx * port->config.rx_unit_size,
-      .length = port->lengths[idx],
-      .token = {port->config.instance, port->rx_sequences[idx]}
+      .length = port->config.rx_meta[idx].length,
+      .token = {port->config.instance, port->config.rx_meta[idx].sequence}
   };
   port->borrowed = 1U;
   return WL_OK;
@@ -190,7 +190,7 @@ WL_HOT_ATTR wl_err_t wl_packet_rx_release(wl_packet_port_t *port,
   if (port == NULL || borrow == NULL) return WL_ERR_INVALID_ARG;
   uint32_t read = atomic_load_explicit(&port->read_cursor, memory_order_relaxed);
   if (!port->borrowed || borrow->token.instance != port->config.instance ||
-      borrow->token.sequence != port->rx_sequences[read & port->rx_mask] ||
+      borrow->token.sequence != port->config.rx_meta[read & port->rx_mask].sequence ||
       borrow->data != port->config.rx_storage +
           (read & port->rx_mask) * port->config.rx_unit_size)
     return WL_ERR_NOT_FOUND;

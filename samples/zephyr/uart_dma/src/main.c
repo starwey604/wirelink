@@ -27,8 +27,11 @@ int main(void) {
     wl_packet_stream_cobs_crc16_feed, wl_packet_stream_abort_rx, wl_packet_stream_notify,
     WL_NODE_COBS_CRC16};
   size_t bound = wl_packet_stream_cobs_crc16_bound(FRAME_MAX);
-  const wl_node_layout_t layout = {.instance = instance,
-    .storage = wl_endpoint_storage_uniform(snapshots[0], FRAME_MAX), .route = receive,
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  static wl_endpoint_metadata_t metadata;
+  const wl_node_layout_t layout = {
+    .rx_meta = rx_meta, .instance = instance,
+    .storage = wl_endpoint_storage_uniform(snapshots[0], FRAME_MAX, &metadata), .route = receive,
     .rx_frame_max = FRAME_MAX, .tx_frame_max = FRAME_MAX, .rx_wire_max = bound, .tx_wire_max = bound,
     .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .stream = &stream,
     .stream_ops = &cobs, .stream_tx_wire = {tx, sizeof(tx)}, .has_tx = 1};

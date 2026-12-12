@@ -90,11 +90,14 @@ typedef struct {
 } demo_handlers_t;
 struct demo_node {
   wl_node_t node;
+  wl_packet_rx_meta_t rx_meta[2U];
+  wl_endpoint_client_t client;
+  wl_endpoint_tx_t tx_meta[WL_ENDPOINT_CALLS + 4U];
   demo_handlers_t handlers;
   union {
     response_t execute;
   } reply;
-  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[WL_ENDPOINT_REPLIES][20];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[3U][20];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t requests[WL_ENDPOINT_CALLS][20];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t message[15];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEMO_RX_UNIT_SIZE];

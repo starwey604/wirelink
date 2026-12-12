@@ -27,7 +27,7 @@ import MultipleChoice from '../../../../components/tutorial/MultipleChoice.astro
 
 ## 第一步：多路并发 RPC 与容量上界
 
-每个声明了 `call` 的节点在编译期固定分配 **4 个并发出站 RPC 槽位**（另按需分配 3 个服务端待发回复槽与 1 个单向消息缓冲槽，未声明的角色占 0 字节）。
+每个声明了 `call` 的节点在编译期固定分配 **4 个并发出站 RPC 槽位**（有 `serve` 时默认分配 3 个回复槽，可设 `tx_reply_slots = 1;`；有 `send` 时默认分配 1 个消息槽）。
 
 因此控制器 `controller` 可以连续向机械臂 `0..3` 号关节同时发起 4 路并发在途 `MoveJoint`（请求数据在提交返回 `WL_OK` 前已编码快照进对应槽位，[`examples/01_rpc/client_async.c`](https://github.com/starwey604/wirelink/blob/main/examples/01_rpc/client_async.c)）：
 

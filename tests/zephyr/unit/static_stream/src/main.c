@@ -73,7 +73,9 @@ ZTEST(static_stream, test_node_close_releases_partial_frame) {
   static wl_node_t node;
   uint8_t slots[WL_PACKET_RX_SLOTS][32], tx[32];
   wl_packet_stream_t stream;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_node_layout_t layout = {
+      .rx_meta = rx_meta,
       .rx_storage = slots[0], .rx_storage_size = sizeof(slots), .rx_frame_max = 16U,
       .tx_frame_max = 16U, .stream = &stream, .stream_tx_wire = {tx, sizeof(tx)}};
   for (unsigned i = 0; i < 2U; ++i) {

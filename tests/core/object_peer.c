@@ -48,11 +48,14 @@ wl_transport_t *object_peer_transport(void) {
   return &transport;
 }
 void object_peer_prepare(void) {
-  wl_packet_config_t packet = {.instance = 9090, .rx_storage = &rx[0][0],
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  static wl_endpoint_metadata_t metadata;
+  wl_packet_config_t packet = {
+    .rx_meta = rx_meta, .instance = 9090, .rx_storage = &rx[0][0],
     .rx_unit_size = sizeof(rx[0]), .rx_storage_size = sizeof(rx), .submit = peer_send};
   CHECK(wl_packet_init(&port, &packet) == WL_OK);
   wl_endpoint_config_t config = {.port = &port,
-    .storage = wl_endpoint_storage_uniform(&tx[0][0], sizeof(tx[0])),
+    .storage = wl_endpoint_storage_uniform(&tx[0][0], sizeof(tx[0]), &metadata),
     .route = usb_sample_route, .user = &app};
   CHECK(wl_endpoint_init(&core, &config) == WL_OK);
 }

@@ -56,6 +56,7 @@ static void encode_reference_stream_frame(int framing, uint16_t message_id, cons
 }
 typedef struct {
   wl_packet_port_t port;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_packet_stream_t stream;
   uint8_t rx[2][2200], tx[2200], sent[2200];
   size_t sent_length;
@@ -66,7 +67,8 @@ static wl_packet_submit_t physical(void *user, const uint8_t *data, size_t lengt
   return WL_PACKET_SENT;
 }
 static void init(fixture_t *f, int framing, size_t tx_limit) {
-  wl_packet_config_t p = {.instance = 77, .rx_storage = &f->rx[0][0],
+  wl_packet_config_t p = {
+      .rx_meta = f->rx_meta, .instance = 77, .rx_storage = &f->rx[0][0],
       .rx_unit_size = 2200, .rx_storage_size = sizeof(f->rx),
       .submit = connectors[framing].submit,
       .notify = wl_packet_stream_notify, .user = &f->stream};

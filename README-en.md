@@ -33,6 +33,8 @@ ctest --test-dir build/core --output-on-failure
 
 This default build needs C11 and C++20 compilers plus CMake 3.21+. C++20 is used by the C/C++ packet-port ABI tests; the core and checked-in loopback demo remain pure C11. Detailed engineering documentation is in Simplified Chinese: [wire format](docs/wire-format.md), [transport adapters](docs/porting-adapters.md), and [development/testing](docs/development.md).
 
-The measured bidirectional demo uses 832 B (native), 1,100 B (COBS + FIFO), or 984 B (length16) on x86-64. Each total includes the generated node with its embedded port and buffers; see [footprint methodology](benchmarks/footprint/README.md).
+The measured bidirectional demo uses 816 B (native), 1,084 B (COBS + FIFO), or 968 B (length16) on x86-64. Each total includes the generated node with its embedded port and buffers; see [footprint methodology](benchmarks/footprint/README.md).
+
+On Cortex-M4 the static `lease_server` in [session.wl](tests/fixtures/static_endpoint/session.wl) uses **452 B** with no outgoing call records. For serialized requests, `tx_reply_slots = 1;` (default 3) reduces this to **400 B**. The next request waits until the previous reply drains. Override with `--tx-reply-slots 1` or CMake `TX_REPLY_SLOTS 1`.
 
 [Apache-2.0 License](LICENSE)

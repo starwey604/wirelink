@@ -102,18 +102,18 @@
     },
     {
       "path": "generated/device.c",
-      "size": 45734,
-      "digest": "0xfe1b64b0fce9191d"
+      "size": 45875,
+      "digest": "0xd8ce18bd7c6324fa"
     },
     {
       "path": "generated/device.h",
-      "size": 10301,
-      "digest": "0xcb376e1c99a4f433"
+      "size": 10414,
+      "digest": "0x7c8c02e1a33fa5e2"
     },
     {
       "path": "generated/device_manifest.json",
       "size": 2459,
-      "digest": "0xf8b9dba2301e23aa"
+      "digest": "0x3d98b27d9f660058"
     },
     {
       "path": "include/device/client.hpp",

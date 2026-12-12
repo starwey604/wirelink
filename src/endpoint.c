@@ -14,12 +14,23 @@
 #endif
 
 enum { FREE, BUILDING, READY, LEASED };
-enum { CALL_FREE, CALL_WAITING, CALL_TERMINAL };
+enum { CALL_FREE = 0U, CALL_WAITING = 1U, CALL_TERMINAL = 2U, CALL_ARMED = 4U, CALL_SENT = 8U };
 #define NONE UINT8_MAX
-#define REPLY_FIRST WL_ENDPOINT_CALLS
 #define SESSION_FLIGHT WL_ENDPOINT_TX_SLOTS_MAX
-#define MESSAGE_FIRST (WL_ENDPOINT_CALLS + WL_ENDPOINT_REPLIES)
 #define CALL_PREFIX (WL_WIRE_NATIVE_HEADER + WL_WIRE_RPC_HEADER_DATA)
+
+/* Only lease-enabled layouts reference this table. Keeping the
+ * implementations private here lets section GC discard the entire machine
+ * without maintaining a second copy of the owner loop. */
+struct wl_endpoint_session_ops {
+  void (*tick)(wl_endpoint_t *, uint32_t);
+  int (*pending)(wl_endpoint_t *);
+  int (*submit)(wl_endpoint_t *, wl_err_t *);
+  wl_err_t (*complete)(wl_endpoint_t *, unsigned);
+  wl_err_t (*dispatch)(wl_endpoint_t *, const wl_wire_frame_t *, uint32_t);
+  int (*ready)(const wl_endpoint_t *, uint32_t, int *, uint32_t *);
+  void (*end)(wl_endpoint_t *, wl_session_close_reason_t);
+};
 
 static uint32_t instance(const wl_endpoint_t *endpoint) {
   return endpoint->port->config.instance;
@@ -30,16 +41,16 @@ static int expired(uint32_t now, uint32_t deadline) {
 }
 
 static uint8_t *tx_buf(const wl_endpoint_t *endpoint, unsigned index) {
-  if (index < WL_ENDPOINT_CALLS)
+  if (index < endpoint->request_slots)
     return endpoint->storage.requests + index * (size_t)endpoint->storage.request_stride;
-  if (index < MESSAGE_FIRST)
-    return endpoint->storage.replies + (index - WL_ENDPOINT_CALLS) * (size_t)endpoint->storage.reply_stride;
-  return endpoint->storage.message + (index - MESSAGE_FIRST) * (size_t)endpoint->storage.message_capacity;
+  if (index < endpoint->message_first)
+    return endpoint->storage.replies + (index - endpoint->request_slots) * (size_t)endpoint->storage.reply_stride;
+  return endpoint->storage.message + (index - endpoint->message_first) * (size_t)endpoint->storage.message_capacity;
 }
 
 static int free_tx(const wl_endpoint_t *endpoint, unsigned first, unsigned end) {
   for (unsigned i = first; i < end; ++i)
-    if (endpoint->tx[i].state == FREE) return (int)i;
+    if (endpoint->storage.tx[i].state == FREE) return (int)i;
   return -1;
 }
 
@@ -78,7 +89,7 @@ static wl_err_t seal_and_queue(wl_endpoint_t *endpoint, unsigned index, uint8_t 
                                size_t wire_payload) {
   wl_err_t error = wl_wire_frame_seal(frame, capacity, kind, id, wire_payload);
   if (error != WL_OK) return error;
-  wl_endpoint_tx_t *tx = &endpoint->tx[index];
+  wl_endpoint_tx_t *tx = &endpoint->storage.tx[index];
   tx->message_id = id;
   tx->length = (uint16_t)(WL_WIRE_NATIVE_HEADER + wire_payload);
   tx->state = READY;
@@ -88,15 +99,16 @@ static wl_err_t seal_and_queue(wl_endpoint_t *endpoint, unsigned index, uint8_t 
 
 static void fail_call(wl_endpoint_call_t *call, wl_rpc_outcome_t outcome,
                       int32_t status) {
-  if (call->state == CALL_WAITING) {
-    call->state = CALL_TERMINAL;
-    call->result = (wl_rpc_result_t){outcome, status};
+  if (call->flags & CALL_WAITING) {
+    call->flags = CALL_TERMINAL | (call->flags & CALL_SENT);
+    call->outcome = (uint8_t)outcome;
+    call->status = status;
   }
 }
 
 static void fail_session_calls(wl_endpoint_t *ep, wl_rpc_outcome_t outcome, int32_t status) {
-  for (unsigned i = 0; i < WL_ENDPOINT_CALLS; ++i)
-    fail_call(&ep->calls[i], outcome, status);
+  for (unsigned i = 0; i < ep->request_slots; ++i)
+    fail_call(&ep->storage.client->calls[i], outcome, status);
 }
 
 static void end_session(wl_endpoint_t *ep, wl_session_close_reason_t reason) {
@@ -113,7 +125,7 @@ static void end_session(wl_endpoint_t *ep, wl_session_close_reason_t reason) {
   /* No unsent frame may escape to the next peer; leave physical leases alone. */
   ep->msg_claim_slot = NONE;
   while (ep->tx_count) {
-    ep->tx[ep->tx_queue[ep->tx_head]].state = FREE;
+    ep->storage.tx[ep->tx_queue[ep->tx_head]].state = FREE;
     queue_pop(ep);
   }
   /* A request retained for reply credit also belongs to the departing peer. */
@@ -231,20 +243,20 @@ static void session_control(wl_endpoint_t *ep, const wl_session_frame_t *f, uint
 }
 
 static void fail_tx_call(wl_endpoint_t *endpoint, unsigned index, wl_err_t status) {
-  if (index < WL_ENDPOINT_CALLS) {
-    const wl_endpoint_tx_t *tx = &endpoint->tx[index];
-    wl_endpoint_call_t *call = &endpoint->calls[tx->call_slot];
-    if (call->generation == tx->generation)
+  if (index < endpoint->request_slots) {
+    const wl_endpoint_tx_t *tx = &endpoint->storage.tx[index];
+    wl_endpoint_call_t *call = &endpoint->storage.client->calls[tx->call_slot];
+    if (call->generation == endpoint->storage.client->flight_generation)
       fail_call(call, WL_RPC_LOCAL_ERROR, status);
   }
 }
 
 static wl_err_t find_call_slot(const wl_endpoint_t *endpoint, int *out_slot) {
-  if (endpoint->operation == UINT32_MAX) return WL_ERR_ID_EXHAUSTED;
+  if (endpoint->storage.client->operation == UINT32_MAX) return WL_ERR_ID_EXHAUSTED;
   int exhausted = 0;
   for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i) {
-    if (endpoint->calls[i].state == CALL_FREE) {
-      if (endpoint->calls[i].generation != UINT32_MAX) {
+    if (endpoint->storage.client->calls[i].flags == CALL_FREE) {
+      if (endpoint->storage.client->calls[i].generation != UINT32_MAX) {
         *out_slot = (int)i;
         return WL_OK;
       }
@@ -262,6 +274,9 @@ wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *c
   if (endpoint == NULL || config == NULL || config->port == NULL ||
       config->port->config.instance == 0U ||
       config->tx_priority > WL_TX_PRIORITY_RPC_FIRST || config->msg_policy > WL_MSG_POLICY_OVERWRITE ||
+      (config->storage.requests && !config->storage.client) ||
+      (config->storage.reply_slots && (!config->storage.replies ||
+       (config->storage.reply_slots != 1U && config->storage.reply_slots != WL_ENDPOINT_REPLIES))) ||
       config->storage.message_slots > WL_ENDPOINT_MSG_SLOTS_MAX ||
       (!config->storage.message && config->storage.message_slots) ||
       !valid_storage(config->storage.requests, config->storage.request_stride, CALL_PREFIX) ||
@@ -270,10 +285,20 @@ wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *c
       !valid_storage(config->storage.message, config->storage.message_capacity,
                      WL_WIRE_NATIVE_HEADER))
     return WL_ERR_INVALID_ARG;
-  if (config->session && ((config->session_config.role != WL_SESSION_CLIENT &&
-                           config->session_config.role != WL_SESSION_SERVER) ||
-                          !config->session_config.lease_ms || config->session_config.lease_ms > INT32_MAX))
-    return WL_ERR_INVALID_ARG;
+  if (config->session) {
+    const wl_endpoint_session_config_t *session = &config->session_config;
+    if (!session->ops || (session->role != WL_SESSION_CLIENT && session->role != WL_SESSION_SERVER) ||
+        !session->lease_ms || session->lease_ms > INT32_MAX)
+      return WL_ERR_INVALID_ARG;
+  }
+  const wl_endpoint_storage_t *storage = &config->storage;
+  uint8_t requests = storage->requests ? WL_ENDPOINT_CALLS : 0U;
+  uint8_t replies = storage->reply_slots;
+  uint8_t messages = storage->message_slots;
+  if (storage->replies && !replies) replies = WL_ENDPOINT_REPLIES;
+  if (storage->message && !messages) messages = 1U;
+  uint8_t total = (uint8_t)(requests + replies + messages);
+  if (total && (!storage->tx || total > storage->tx_capacity)) return WL_ERR_INVALID_ARG;
   const wl_endpoint_config_t value = *config;
   memset(endpoint, 0, sizeof(*endpoint));
   endpoint->session = value.session;
@@ -283,8 +308,11 @@ wl_err_t wl_endpoint_init(wl_endpoint_t *endpoint, const wl_endpoint_config_t *c
   }
   endpoint->port = value.port;
   endpoint->storage = value.storage;
-  endpoint->msg_slots = value.storage.message_slots;
-  if (value.storage.message && !endpoint->msg_slots) endpoint->msg_slots = 1U;
+  endpoint->request_slots = requests;
+  endpoint->message_first = (uint8_t)(requests + replies);
+  endpoint->tx_slots = total;
+  if (requests) *value.storage.client = (wl_endpoint_client_t){0};
+  if (total) memset(value.storage.tx, 0, total * sizeof(*value.storage.tx));
   endpoint->msg_claim_slot = NONE;
   endpoint->msg_policy = value.msg_policy;
   endpoint->tx_priority = value.tx_priority;
@@ -302,14 +330,14 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_claim(wl_endpoint_t *endpoint,
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
   if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
     return WL_ERR_NOT_CONNECTED;
-  if (!endpoint->msg_slots) return WL_ERR_NOT_SUPPORTED;
-  int slot = free_tx(endpoint, MESSAGE_FIRST, MESSAGE_FIRST + endpoint->msg_slots);
+  if (endpoint->message_first == endpoint->tx_slots) return WL_ERR_NOT_SUPPORTED;
+  int slot = free_tx(endpoint, endpoint->message_first, endpoint->tx_slots);
   if (slot < 0 && endpoint->msg_policy == WL_MSG_POLICY_OVERWRITE) {
     for (unsigned n = 0; n < endpoint->tx_count; ++n) {
       unsigned index = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_QUEUE_MASK];
-      if (index >= MESSAGE_FIRST && endpoint->tx[index].state == READY) {
+      if (index >= endpoint->message_first && endpoint->storage.tx[index].state == READY) {
         queue_remove(endpoint, index);
-        endpoint->tx[index].state = FREE;
+        endpoint->storage.tx[index].state = FREE;
         slot = (int)index;
         break;
       }
@@ -329,10 +357,10 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_commit(wl_endpoint_t *endpoint,
   if (endpoint->closed) return WL_ERR_INVALID_STATE;
   if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
     return WL_ERR_NOT_CONNECTED;
-  if (!endpoint->msg_slots) return WL_ERR_NOT_SUPPORTED;
+  if (endpoint->message_first == endpoint->tx_slots) return WL_ERR_NOT_SUPPORTED;
   unsigned slot = endpoint->msg_claim_slot;
-  if (slot < MESSAGE_FIRST || slot >= MESSAGE_FIRST + endpoint->msg_slots ||
-      endpoint->tx[slot].state != FREE) return WL_ERR_WOULD_BLOCK;
+  if (slot < endpoint->message_first || slot >= endpoint->tx_slots ||
+      endpoint->storage.tx[slot].state != FREE) return WL_ERR_WOULD_BLOCK;
   if (frame_length - WL_WIRE_NATIVE_HEADER > WL_WIRE_MAX_PAYLOAD)
     return WL_ERR_PAYLOAD_TOO_LONG;
   if (frame_length > endpoint->storage.message_capacity)
@@ -341,7 +369,7 @@ WL_HOT_ATTR wl_err_t wl_endpoint_msg_commit(wl_endpoint_t *endpoint,
   uint16_t id = (uint16_t)frame[2] | ((uint16_t)frame[3] << 8U);
   if (frame[0] != WL_WIRE_MAGIC || frame[1] != WL_WIRE_MSG || id == 0U)
     return WL_ERR_BAD_FRAME;
-  wl_endpoint_tx_t *tx = &endpoint->tx[slot];
+  wl_endpoint_tx_t *tx = &endpoint->storage.tx[slot];
   tx->message_id = id;
   tx->length = (uint16_t)frame_length;
   tx->state = READY;
@@ -372,6 +400,8 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_claim(wl_endpoint_t *endpoint,
   return WL_OK;
 }
 
+WL_HOT_ATTR static int terminal(wl_endpoint_t *endpoint, uint32_t now, uint32_t last_operation);
+
 WL_HOT_ATTR wl_err_t wl_endpoint_call_commit(
     wl_endpoint_t *endpoint, uint8_t slot, uint16_t request_id,
     uint16_t response_id, size_t body_length, uint32_t now, uint32_t timeout, uint8_t has_now,
@@ -387,7 +417,7 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_commit(
   if (WL_UNLIKELY(endpoint->session && endpoint->session->state != WL_SESSION_ACTIVE))
     return WL_ERR_NOT_CONNECTED;
   if (endpoint->storage.requests == NULL) return WL_ERR_NOT_SUPPORTED;
-  wl_endpoint_tx_t *tx = &endpoint->tx[slot];
+  wl_endpoint_tx_t *tx = &endpoint->storage.tx[slot];
   if (tx->state != FREE) return WL_ERR_INVALID_STATE;
   int call_slot = -1;
   wl_err_t error = find_call_slot(endpoint, &call_slot);
@@ -399,24 +429,23 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_commit(
                          WL_WIRE_RPC_REQ, request_id,
                          WL_WIRE_RPC_HEADER_DATA + body_length);
   if (error != WL_OK) return error;
-  uint32_t operation = endpoint->operation + 1U;
+  uint32_t operation = endpoint->storage.client->operation + 1U;
   wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER, instance(endpoint));
   wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER + 4U, operation);
-  wl_endpoint_call_t *call = &endpoint->calls[call_slot];
+  wl_endpoint_call_t *call = &endpoint->storage.client->calls[call_slot];
   ++call->generation;
   call->operation = operation;
   call->response_id = response_id;
   call->deadline = has_now ? now + timeout : timeout;
-  call->armed = has_now != 0U;
+  call->flags = CALL_WAITING | (has_now ? CALL_ARMED : 0U);
   call->complete = complete;
   call->callback = callback;
   call->user = user;
-  call->sent = 0U;
-  call->state = CALL_WAITING;
   ++endpoint->active_calls;
   tx->call_slot = (uint8_t)call_slot;
-  tx->generation = call->generation;
-  endpoint->operation = operation;
+  endpoint->storage.client->operation = operation;
+  /* Link terminal dispatch only when the application actually issues calls. */
+  endpoint->storage.client->terminal = terminal;
   if (out != NULL) *out = (wl_call_handle_t){
       instance(endpoint), call->generation, operation, (uint8_t)call_slot};
   return WL_OK;
@@ -424,10 +453,10 @@ WL_HOT_ATTR wl_err_t wl_endpoint_call_commit(
 
 wl_err_t wl_endpoint_cancel(wl_endpoint_t *endpoint, wl_call_handle_t handle) {
   if (endpoint == NULL) return WL_ERR_INVALID_ARG;
-  if (handle.instance != instance(endpoint) || handle.slot >= WL_ENDPOINT_CALLS)
+  if (handle.instance != instance(endpoint) || handle.slot >= endpoint->request_slots)
     return WL_ERR_NOT_FOUND;
-  wl_endpoint_call_t *call = &endpoint->calls[handle.slot];
-  if (call->state != CALL_WAITING || call->generation != handle.generation ||
+  wl_endpoint_call_t *call = &endpoint->storage.client->calls[handle.slot];
+  if (!(call->flags & CALL_WAITING) || call->generation != handle.generation ||
       call->operation != handle.operation)
     return WL_ERR_NOT_FOUND;
   fail_call(call, WL_RPC_CANCELLED, WL_ERR_CANCELLED);
@@ -444,11 +473,11 @@ WL_HOT_ATTR wl_err_t wl_endpoint_reply_claim(
       request->operation == 0U || out_slot == NULL || out_payload == NULL)
     return WL_ERR_INVALID_ARG;
   if (endpoint->storage.replies == NULL) return WL_ERR_NOT_SUPPORTED;
-  int index = free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST);
+  int index = free_tx(endpoint, endpoint->request_slots, endpoint->message_first);
   if (index < 0) return WL_ERR_WOULD_BLOCK;
   uint8_t *frame = tx_buf(endpoint, (unsigned)index);
-  endpoint->tx[index].state = BUILDING;
-  endpoint->tx[index].message_id = response_id;
+  endpoint->storage.tx[index].state = BUILDING;
+  endpoint->storage.tx[index].message_id = response_id;
   wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER, request->session);
   wl_wire_put_u32(frame + WL_WIRE_NATIVE_HEADER + 4U, request->operation);
   *out_slot = (uint8_t)index;
@@ -459,17 +488,17 @@ WL_HOT_ATTR wl_err_t wl_endpoint_reply_claim(
 }
 
 WL_HOT_ATTR void wl_endpoint_reply_abort(wl_endpoint_t *endpoint, uint8_t slot) {
-  if (endpoint != NULL && slot >= REPLY_FIRST && slot < MESSAGE_FIRST &&
-      endpoint->tx[slot].state == BUILDING)
-    endpoint->tx[slot].state = FREE;
+  if (endpoint != NULL && slot >= endpoint->request_slots && slot < endpoint->message_first &&
+      endpoint->storage.tx[slot].state == BUILDING)
+    endpoint->storage.tx[slot].state = FREE;
 }
 
 static wl_err_t reply_finish(wl_endpoint_t *endpoint, uint8_t slot, uint8_t kind,
                              size_t wire_payload, int32_t status) {
-  if (endpoint == NULL || !endpoint->in_step || slot < REPLY_FIRST ||
-      slot >= MESSAGE_FIRST || endpoint->tx[slot].state != BUILDING)
+  if (endpoint == NULL || !endpoint->in_step || slot < endpoint->request_slots ||
+      slot >= endpoint->message_first || endpoint->storage.tx[slot].state != BUILDING)
     return WL_ERR_INVALID_ARG;
-  wl_endpoint_tx_t *tx = &endpoint->tx[slot];
+  wl_endpoint_tx_t *tx = &endpoint->storage.tx[slot];
   if (kind == WL_WIRE_RPC_ERR) {
     if (status == 0) {
       tx->state = FREE;
@@ -503,17 +532,16 @@ WL_HOT_ATTR wl_err_t wl_endpoint_reply_error(wl_endpoint_t *endpoint, uint8_t sl
 static void finish_call(wl_endpoint_t *endpoint, unsigned slot,
                         wl_rpc_result_t result, const uint8_t *body,
                         size_t length) {
-  wl_endpoint_call_t saved = endpoint->calls[slot];
+  wl_endpoint_call_t saved = endpoint->storage.client->calls[slot];
   /* Release logical ownership before callback so it may create another call.
    * Physical LEASED bytes keep their separate generation until DRAINED. */
-  endpoint->calls[slot].state = CALL_FREE;
+  endpoint->storage.client->calls[slot].flags = CALL_FREE;
   --endpoint->active_calls;
   /* submit_tx removes the request from the queue before setting sent. */
-  if (!saved.sent) {
+  if (!(saved.flags & CALL_SENT)) {
     for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)
-      if (endpoint->tx[i].state == READY && endpoint->tx[i].call_slot == slot &&
-          endpoint->tx[i].generation == saved.generation) {
-        endpoint->tx[i].state = FREE;
+      if (endpoint->storage.tx[i].state == READY && endpoint->storage.tx[i].call_slot == slot) {
+        endpoint->storage.tx[i].state = FREE;
         queue_remove(endpoint, i);
       }
   }
@@ -530,10 +558,10 @@ WL_HOT_ATTR wl_err_t wl_endpoint_response(wl_endpoint_t *endpoint,
   wl_err_t error =
       wl_wire_rpc_read(frame->kind, frame->payload, frame->length, &metadata);
   if (error != WL_OK) return error;
-  if (metadata.session != instance(endpoint)) return WL_OK;
+  if (!endpoint->active_calls || metadata.session != instance(endpoint)) return WL_OK;
   for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i) {
-    wl_endpoint_call_t *call = &endpoint->calls[i];
-    if (call->state != CALL_WAITING || !call->sent ||
+    wl_endpoint_call_t *call = &endpoint->storage.client->calls[i];
+    if (!(call->flags & CALL_WAITING) || !(call->flags & CALL_SENT) ||
         call->operation != metadata.operation ||
         call->response_id != frame->message_id)
       continue;
@@ -573,8 +601,8 @@ WL_HOT_ATTR static wl_err_t complete_tx(wl_endpoint_t *endpoint) {
       token.sequence != endpoint->flight_token.sequence)
     return WL_ERR_INVALID_STATE;
   if (WL_UNLIKELY(endpoint->flight == SESSION_FLIGHT))
-    return session_complete_tx(endpoint, flags);
-  wl_endpoint_tx_t *tx = &endpoint->tx[endpoint->flight];
+    return endpoint->session->config.ops->complete(endpoint, flags);
+  wl_endpoint_tx_t *tx = &endpoint->storage.tx[endpoint->flight];
   wl_err_t error = WL_OK;
   if ((flags & WL_PACKET_TX_ERROR) != 0U) {
     fail_tx_call(endpoint, endpoint->flight, WL_ERR_IO);
@@ -589,17 +617,17 @@ WL_HOT_ATTR static wl_err_t complete_tx(wl_endpoint_t *endpoint) {
 }
 
 WL_HOT_ATTR static int terminal(wl_endpoint_t *endpoint, uint32_t now,
-                                const uint32_t *generations) {
+                                uint32_t last_operation) {
   for (unsigned n = 0U; n < WL_ENDPOINT_CALLS; ++n) {
     unsigned slot = endpoint->call_cursor++ & WL_ENDPOINT_CALLS_MASK;
-    wl_endpoint_call_t *call = &endpoint->calls[slot];
-    if (call->generation != generations[slot] || call->state == CALL_FREE)
+    wl_endpoint_call_t *call = &endpoint->storage.client->calls[slot];
+    if (call->flags == CALL_FREE || call->operation > last_operation)
       continue;
-    if (call->state == CALL_WAITING &&
-        (!call->armed || !expired(now, call->deadline))) continue;
+    if ((call->flags & CALL_WAITING) &&
+        (!(call->flags & CALL_ARMED) || !expired(now, call->deadline))) continue;
     wl_rpc_result_t result =
-        call->state == CALL_TERMINAL
-            ? call->result
+        (call->flags & CALL_TERMINAL)
+            ? (wl_rpc_result_t){call->outcome, call->status}
             : (wl_rpc_result_t){WL_RPC_TIMED_OUT, WL_ERR_TIMEOUT};
     finish_call(endpoint, slot, result, NULL, 0U);
     return 1;
@@ -628,32 +656,35 @@ WL_NOINLINE static int session_submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_
 WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
   if (endpoint->closed || endpoint->tx_blocked || wl_packet_tx_active(endpoint->port))
     return 0;
+  wl_endpoint_client_t *client = endpoint->storage.client;
   wl_endpoint_session_t *s = endpoint->session;
   if (WL_UNLIKELY(s != NULL && s->pending.op != 0))
-    return session_submit_tx(endpoint, out_error);
+    return s->config.ops->submit(endpoint, out_error);
   if (WL_UNLIKELY(s && s->state != WL_SESSION_ACTIVE)) return 0;
   while (endpoint->tx_count != 0U) {
     unsigned index = endpoint->tx_queue[endpoint->tx_head];
-    if (endpoint->tx_priority == WL_TX_PRIORITY_RPC_FIRST && index >= MESSAGE_FIRST) {
+    if (endpoint->tx_priority == WL_TX_PRIORITY_RPC_FIRST && index >= endpoint->message_first) {
       for (unsigned n = 1U; n < endpoint->tx_count; ++n) {
         unsigned candidate = endpoint->tx_queue[(endpoint->tx_head + n) & WL_ENDPOINT_TX_QUEUE_MASK];
-        if (candidate < MESSAGE_FIRST) {
+        if (candidate < endpoint->message_first) {
           index = candidate;
           break;
         }
       }
     }
-    wl_endpoint_tx_t *tx = &endpoint->tx[index];
-    if (tx->state == READY && index < WL_ENDPOINT_CALLS &&
-        (endpoint->calls[tx->call_slot].state != CALL_WAITING ||
-         endpoint->calls[tx->call_slot].generation != tx->generation))
+    wl_endpoint_tx_t *tx = &endpoint->storage.tx[index];
+    if (tx->state == READY && index < endpoint->request_slots &&
+        !(client->calls[tx->call_slot].flags & CALL_WAITING))
       tx->state = FREE;
     if (tx->state != READY) {
       queue_remove(endpoint, index);
       continue;
     }
-    /* The owner's submit callback can enqueue a message. Protect its input
-     * from overwrite as soon as we hand out the pointer, even before return. */
+    /* Only the submitted request needs a generation across callbacks. */
+    if (index < endpoint->request_slots)
+      client->flight_generation = client->calls[tx->call_slot].generation;
+    /* A submit callback can enqueue a message. Protect its input from
+     * overwrite as soon as we hand out the pointer, even before return. */
     tx->state = LEASED;
     wl_err_t error = wl_packet_tx_submit(endpoint->port, tx_buf(endpoint, index),
                                          tx->length, &endpoint->flight_token);
@@ -665,10 +696,10 @@ WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
     queue_remove(endpoint, index);
     if (error == WL_OK) {
       endpoint->flight = (uint8_t)index;
-      if (index < WL_ENDPOINT_CALLS) {
-        wl_endpoint_call_t *call = &endpoint->calls[tx->call_slot];
-        if (call->state == CALL_WAITING && call->generation == tx->generation)
-          call->sent = 1U;
+      if (index < endpoint->request_slots) {
+        wl_endpoint_call_t *call = &client->calls[tx->call_slot];
+        if ((call->flags & CALL_WAITING) && call->generation == client->flight_generation)
+          call->flags |= CALL_SENT;
       }
     } else {
       fail_tx_call(endpoint, index, error);
@@ -683,7 +714,6 @@ WL_HOT_ATTR static int submit_tx(wl_endpoint_t *endpoint, wl_err_t *out_error) {
 WL_NOINLINE static wl_err_t session_dispatch(wl_endpoint_t *ep, const wl_wire_frame_t *frame,
                                              uint32_t now) {
   wl_endpoint_session_t *s = ep->session;
-  if (!s) return WL_ERR_NOT_SUPPORTED; /* Session control on a stateless endpoint. */
   if (frame->kind == WL_WIRE_SESSION) {
     wl_session_frame_t control;
     wl_err_t error = wl_wire_session_read(frame, &control);
@@ -711,7 +741,7 @@ WL_NOINLINE static wl_err_t session_dispatch(wl_endpoint_t *ep, const wl_wire_fr
 
 WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, uint32_t now, wl_err_t *out_error) {
   if (endpoint->rx_blocked && !endpoint->closed &&
-      free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST) < 0)
+      free_tx(endpoint, endpoint->request_slots, endpoint->message_first) < 0)
     return 0;
   if (!endpoint->rx_held) {
     if (wl_packet_rx_borrow(endpoint->port, &endpoint->rx) != WL_OK) return 0;
@@ -722,8 +752,10 @@ WL_HOT_ATTR static int receive(wl_endpoint_t *endpoint, uint32_t now, wl_err_t *
   if (!endpoint->closed) {
     error = wl_wire_frame_read(endpoint->rx.data, endpoint->rx.length, &frame);
     if (error == WL_OK) {
-      if (WL_UNLIKELY(endpoint->session != NULL || frame.kind == WL_WIRE_SESSION)) {
-        error = session_dispatch(endpoint, &frame, now);
+      if (WL_UNLIKELY(endpoint->session != NULL)) {
+        error = endpoint->session->config.ops->dispatch(endpoint, &frame, now);
+      } else if (frame.kind == WL_WIRE_SESSION) {
+        error = WL_ERR_NOT_SUPPORTED;
       } else {
         error = endpoint->route != NULL ? endpoint->route(endpoint, &frame) : WL_ERR_NOT_SUPPORTED;
       }
@@ -764,26 +796,27 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
     return WL_ERR_INVALID_ARG;
   if (endpoint->in_step) return WL_ERR_REENTRANT;
   endpoint->in_step = 1U;
-  uint32_t generations[WL_ENDPOINT_CALLS];
-  const uint8_t check_terminals = endpoint->active_calls;
-  if (check_terminals != 0U) {
+  /* Operation IDs are strictly increasing and never wrap within an instance.
+   * One watermark excludes calls created by callbacks, even on slot reuse. */
+  wl_endpoint_client_t *client = endpoint->storage.client;
+  uint32_t last_operation = endpoint->active_calls ? client->operation : 0U;
+  if (last_operation) {
     for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i) {
-      wl_endpoint_call_t *call = &endpoint->calls[i];
-      if (call->state == CALL_WAITING && !call->armed) {
+      wl_endpoint_call_t *call = &client->calls[i];
+      if ((call->flags & CALL_WAITING) && !(call->flags & CALL_ARMED)) {
         call->deadline += now;
-        call->armed = 1U;
+        call->flags |= CALL_ARMED;
       }
-      generations[i] = endpoint->calls[i].generation;
     }
   }
   if (wl_packet_take_activity(endpoint->port)) endpoint->tx_blocked = 0U;
   wl_endpoint_session_t *s = endpoint->session;
-  if (WL_UNLIKELY(s != NULL)) session_tick(endpoint, now);
+  if (WL_UNLIKELY(s != NULL)) s->config.ops->tick(endpoint, now);
   unsigned count = 0U;
   wl_err_t result = WL_OK;
   while (count < budget) {
     if (WL_UNLIKELY(s != NULL && (s->open_pending || s->close_pending))) {
-      int pending = session_step_pending(endpoint);
+      int pending = s->config.ops->pending(endpoint);
       if (pending != 0) {
         ++count;
         if (pending < 0) break;
@@ -796,10 +829,10 @@ WL_HOT_ATTR wl_err_t wl_endpoint_step(wl_endpoint_t *endpoint, uint32_t now,
       error = complete_tx(endpoint);
       ++count;
     }
-    /* Every eligible terminal in this step's generation snapshot precedes
+    /* Every eligible terminal in this step's operation snapshot precedes
      * RX. If the budget ends here, leave RX queued for a later owner pass. */
-    if (check_terminals != 0U) {
-      while (count < budget && terminal(endpoint, now, generations)) ++count;
+    if (last_operation) {
+      while (count < budget && client->terminal(endpoint, now, last_operation)) ++count;
     }
     /* Single-site alternating TX/RX phase loop preserves budget=1 turn
      * fairness without duplicating the receive() call inside step(). */
@@ -866,16 +899,16 @@ WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
   *has_deadline = 0;
   int ready = endpoint->flight != NONE && wl_packet_tx_ready(endpoint->port);
   if (WL_UNLIKELY(endpoint->session != NULL))
-    ready |= session_ready(endpoint, now, has_deadline, deadline);
+    ready |= endpoint->session->config.ops->ready(endpoint, now, has_deadline, deadline);
   if (endpoint->active_calls != 0U) {
     for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i) {
-      const wl_endpoint_call_t *call = &endpoint->calls[i];
-      if (call->state == CALL_FREE) continue;
-      if (call->state == CALL_WAITING && !call->armed) {
+      const wl_endpoint_call_t *call = &endpoint->storage.client->calls[i];
+      if (call->flags == CALL_FREE) continue;
+      if ((call->flags & CALL_WAITING) && !(call->flags & CALL_ARMED)) {
         ready = 1;
         continue;
       }
-      if (call->state == CALL_TERMINAL) ready = 1;
+      if (call->flags & CALL_TERMINAL) ready = 1;
       else ready |= deadline_ready(now, call->deadline, has_deadline, deadline);
     }
   } else if (ready != 0) {
@@ -883,13 +916,12 @@ WL_HOT_ATTR int wl_endpoint_ready(const wl_endpoint_t *endpoint, uint32_t now,
   }
   if (wl_packet_rx_ready(endpoint->port) &&
       (!endpoint->rx_blocked || endpoint->closed ||
-       free_tx(endpoint, REPLY_FIRST, MESSAGE_FIRST) >= 0))
+       free_tx(endpoint, endpoint->request_slots, endpoint->message_first) >= 0))
     ready = 1;
   if (!endpoint->closed && endpoint->tx_count != 0U &&
       !wl_packet_tx_active(endpoint->port) &&
       (!endpoint->tx_blocked || wl_packet_activity_pending(endpoint->port)))
-    for (unsigned i = 0U; i < WL_ENDPOINT_TX_SLOTS_MAX; ++i)
-      if (endpoint->tx[i].state == READY) ready = 1;
+    ready = 1; /* Only queued READY frames remain between steps. */
   return ready;
 }
 
@@ -899,7 +931,7 @@ wl_err_t wl_endpoint_close(wl_endpoint_t *endpoint) {
   wl_endpoint_session_t *s = endpoint->session;
   if (s) {
     if (s->state == WL_SESSION_ACTIVE || s->state == WL_SESSION_CLOSING)
-      end_session(endpoint, WL_SESSION_CLOSE_LOCAL);
+      s->config.ops->end(endpoint, WL_SESSION_CLOSE_LOCAL);
     s->state = WL_SESSION_IDLE;
     s->timers_armed = 0;
     s->pending.op = 0;
@@ -908,10 +940,10 @@ wl_err_t wl_endpoint_close(wl_endpoint_t *endpoint) {
   endpoint->msg_claim_slot = NONE;
   endpoint->tx_count = 0U;
   wl_packet_stop(endpoint->port);
-  for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)
-    fail_call(&endpoint->calls[i], WL_RPC_CLOSED, WL_ERR_INVALID_STATE);
-  for (unsigned i = 0U; i < WL_ENDPOINT_TX_SLOTS_MAX; ++i)
-    if (endpoint->tx[i].state != LEASED) endpoint->tx[i].state = FREE;
+  for (unsigned i = 0U; i < endpoint->request_slots; ++i)
+    fail_call(&endpoint->storage.client->calls[i], WL_RPC_CLOSED, WL_ERR_INVALID_STATE);
+  for (unsigned i = 0U; i < endpoint->tx_slots; ++i)
+    if (endpoint->storage.tx[i].state != LEASED) endpoint->storage.tx[i].state = FREE;
   return WL_OK;
 }
 
@@ -919,7 +951,11 @@ int wl_endpoint_quiescent(const wl_endpoint_t *endpoint) {
   if (endpoint->session && (endpoint->session->close_pending || endpoint->session->open_pending)) return 0;
   if (!endpoint->closed || endpoint->in_step || endpoint->flight != NONE || !wl_packet_quiescent(endpoint->port))
     return 0;
-  for (unsigned i = 0U; i < WL_ENDPOINT_CALLS; ++i)
-    if (endpoint->calls[i].state != CALL_FREE) return 0;
-  return 1;
+  return endpoint->active_calls == 0U;
 }
+
+const wl_endpoint_session_ops_t wl_endpoint_session_ops = {
+  .tick = session_tick, .pending = session_step_pending,
+  .submit = session_submit_tx, .complete = session_complete_tx,
+  .dispatch = session_dispatch, .ready = session_ready, .end = end_session
+};

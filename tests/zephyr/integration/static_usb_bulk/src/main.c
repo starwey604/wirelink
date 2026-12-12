@@ -27,9 +27,11 @@ static void session_closed(void *user, uint32_t peer, wl_session_close_reason_t 
 static void init(wl_node_t *node, wl_zephyr_usb_bulk_t *adapter,
                   uint8_t *rx, uint32_t instance, wl_endpoint_session_t *session) {
   disable_calls = enable_calls = 0U;
-  wl_node_layout_t layout = {.instance = instance, .rx_frame_max = 1036, .rx_wire_max = 1036,
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_node_layout_t layout = {
+      .rx_meta = rx_meta, .instance = instance, .rx_frame_max = 1036, .rx_wire_max = 1036,
       .tx_frame_max = 1036, .tx_wire_max = 1036, .has_tx = 1, .session = session,
-      .session_config = {.role = WL_SESSION_SERVER, .lease_ms = 2000, .on_close = session_closed}};
+      .session_config = {.ops = &wl_endpoint_session_ops, .role = WL_SESSION_SERVER, .lease_ms = 2000, .on_close = session_closed}};
   wl_zephyr_usb_bulk_config_t usb = {.rx = {rx, 4096, 2048}, .wake_consumer = wake};
   zassert_ok(wl_node_bind_transport(node, &layout, wl_zephyr_usb_bulk_transport(adapter, &usb)));
 }
@@ -470,7 +472,9 @@ static void start_node_wait(enum wait_operation op) {
 ZTEST(static_usb_bulk, test_standalone_early_enable_and_node_poll) {
   static wl_zephyr_usb_bulk_t adapter;
   static uint8_t rx[2][USB_UNIT] __aligned(WL_NODE_BUFFER_ALIGN);
-  wl_node_layout_t layout = {.instance = 201, .rx_frame_max = WIRE_MAX, .rx_wire_max = WIRE_MAX,
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_node_layout_t layout = {
+      .rx_meta = rx_meta, .instance = 201, .rx_frame_max = WIRE_MAX, .rx_wire_max = WIRE_MAX,
       .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .rx_unit_size = USB_UNIT,
       .route = receive_message};
   wl_zephyr_usb_bulk_config_t config = {0}; /* no storage override or user wake */

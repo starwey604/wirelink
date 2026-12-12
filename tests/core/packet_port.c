@@ -16,6 +16,7 @@
 
 typedef struct {
   wl_packet_port_t port;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS_MAX];
   uint8_t storage[WL_PACKET_RX_SLOTS_MAX][32];
   wl_packet_submit_t result;
   unsigned notifications;
@@ -41,6 +42,7 @@ static wl_packet_submit_t sink(void *user, const uint8_t *data, size_t length,
 
 static wl_err_t init_slots(fixture_t *f, uint32_t instance, uint8_t slots) {
   wl_packet_config_t config = {
+      .rx_meta = f->rx_meta,
       .instance = instance, .rx_slots = slots, .rx_storage = &f->storage[0][0],
       .rx_unit_size = sizeof(f->storage[0]), .rx_storage_size = sizeof(f->storage),
       .submit = sink, .notify = notify, .user = f
@@ -177,6 +179,9 @@ static void test_stop_reinit_exhaustion(void) {
    * init must snapshot aliased configuration before clearing the port. */
   wl_packet_stop(&f.port);
   CHECK(wl_packet_quiescent(&f.port));
+  wl_packet_config_t missing = f.port.config;
+  missing.rx_meta = NULL;
+  CHECK(wl_packet_init(&f.port, &missing) == WL_ERR_INVALID_ARG);
   f.port.config.instance = 105U;
   CHECK(wl_packet_init(&f.port, &f.port.config) == WL_OK);
   CHECK(wl_packet_rx_claim(&f.port, 1U, &claim) == WL_OK);

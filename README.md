@@ -8,7 +8,7 @@
 
 - **单线程 `step(now)` 驱动**：主循环推进 C11 端点。出站 RPC 的超时使用调用方传入的单调毫秒时间，中断（ISR）与 DMA 操作传输边界。
 - **双向 RPC 与单向 Telemetry 协同**：同一份协议同时支持一问一答的双向 RPC（`call` / `serve`，自动管理会话、超时、取消与业务拒绝码）与高频单向遥测/事件推送（`send` / `recv`）。
-- **按角色精确裁剪的固定静态内存**：默认节点内嵌端口与定长收发缓冲（最多 4 路并发出站 RPC、3 个待发回复、1 个普通消息快照槽、8 项 TX 调度队列）。未声明的角色分配 **0 字节**；槽位暂满时显式返回 `WL_ERR_WOULD_BLOCK`。
+- **按角色精确裁剪的固定静态内存**：默认节点内嵌端口与定长收发缓冲（最多 4 路并发出站 RPC、3 个待发回复、1 个普通消息快照槽）。未声明的方向不分配对应的缓冲和元数据；槽位暂满时显式返回 `WL_ERR_WOULD_BLOCK`。
 - **正交的线缆分帧**：一行 `framing = cobs_crc16;` 即可在 UART 串口字节流上自动完成 `0x00` 断包与 CRC-16/CCITT-FALSE 校验；UDP 等自带包边界通道使用默认的 `framing = native;`。
 
 ---
@@ -127,17 +127,17 @@ ctest --test-dir build/core --output-on-failure
 
 ## 实测静态体积：完整通信装配账本
 
-基于 GCC 16.2.1（`-std=c11 -Os -ffunction-sections -fdata-sections`）：
-- **核心库代码体积**：`src/*.c` 全部 13 个目标文件未裁剪总和为 `.text = 19,730 B`、`.rodata = 1,524 B`、`.data = 64 B`、`.bss = 4 B`（实际链接固件开启 `--gc-sections` 后会自动剔除未使用的流分帧器与辅助模块）。
+基于 GCC 16.2.1（x86-64，`-std=c11 -Os -ffunction-sections -fdata-sections`）：
+- **核心库代码体积**：`src/*.c` 全部 14 个目标文件未裁剪总和为 `.text = 28,327 B`、`.rodata = 1,765 B`、`.data = 136 B`、`.bss = 4 B`（实际链接固件开启 `--gc-sections` 后会自动剔除未使用的流分帧器与辅助模块）。
 - **完整双向节点装配总 RAM**：节点已内嵌端口、双 RX 接收槽及所选分帧器。下表包含这些成员和串口示例额外的 FIFO：
 
 | 完整通信装配方案 | 实测总 RAM | 包含的静态组件 |
 | :--- | ---: | :--- |
-| `native` 分帧装配 | **832 B** | native 节点，含端口与双 RX 接收槽 |
-| `length16` 分帧装配 | **984 B** | length16 节点，含流连接器与收发缓冲 |
-| `cobs_crc16` 串口装配 | **1,100 B** | COBS 节点（984 B）与 FIFO 对象及暂存（116 B） |
+| `native` 分帧装配 | **816 B** | native 节点，含端口与双 RX 接收槽 |
+| `length16` 分帧装配 | **968 B** | length16 节点，含流连接器与收发缓冲 |
+| `cobs_crc16` 串口装配 | **1,084 B** | COBS 节点（968 B）与 FIFO 对象及暂存（116 B） |
 
-单向或单角色节点（如只发遥测的传感器）会自动省去未声明方向的请求、回复或消息存储池。复现命令与统计口径见 [Footprint 测量指南](benchmarks/footprint/README-cn.md)。
+在 Cortex-M4 上，静态单 RPC 服务端（`tests/fixtures/static_endpoint/session.wl` 的 `lease_server`，启用租约）占 **452 B**，不分配出站调用记录。串行请求或半双工链路可用 `tx_reply_slots = 1;`（默认 3，也可用 `--tx-reply-slots 1` 或 CMake `TX_REPLY_SLOTS 1`），降至 **400 B**。上一回复发送完毕后才处理下一请求。复现命令与统计口径见 [Footprint 测量指南](benchmarks/footprint/README-cn.md)。
 
 ---
 

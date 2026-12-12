@@ -139,7 +139,8 @@ def measure_objects(cc, flags, size_tool, root, workdir):
 
 
 def run_probe(cc, flags, root, objects, workdir):
-    probe_source = Path(__file__).resolve().with_name("probe.c")
+    # A comparison checkout may predate the current generated node layout.
+    probe_source = root / "benchmarks" / "footprint" / "probe.c"
     probe_object = workdir / "probe.o"
     compile_one(cc, flags, probe_source, probe_object)
     executable = workdir / "probe"

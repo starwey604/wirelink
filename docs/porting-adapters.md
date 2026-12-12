@@ -70,7 +70,9 @@ require(demo_bind_instance(&endpoints[side], 1001U + side, link, &handlers, NULL
 ```
 <!-- [/docs:loopback_setup] -->
 
-`instance` 为零时自动分配实例号。节点的 `rx_slots` 可设为 2（默认）、4 或 8。内置 RX 槽的单槽大小为 `<N>_RX_WIRE_MAX + 1U`，多出的字节用于识别超长报文。USB Bulk 等硬件需要特定步长或对齐时，可通过驱动的 `configure_rx` 回调同时填写 `rx_storage`、`rx_storage_size` 和 `rx_unit_size`。每槽至少为 `<N>_RX_WIRE_MAX + 1U`，总容量至少为 `rx_slots * rx_unit_size`。
+`instance` 为零时自动分配实例号。节点的 `rx_slots` 可设为 2（默认）、4 或 8。每个 RX 槽另有一条长度和序号记录，驱动覆盖接收缓冲时仍由节点持有。内置 RX 槽的默认大小为 `<N>_RX_WIRE_MAX + 1U`，多出的字节用于识别超长报文。USB Bulk 等硬件需要特定步长或对齐时，可通过驱动的 `configure_rx` 回调同时填写 `rx_storage`、`rx_storage_size` 和 `rx_unit_size`。每槽至少为 `<N>_RX_WIRE_MAX + 1U`，总容量至少为 `rx_slots * rx_unit_size`。
+
+串行请求或半双工服务端可用 `tx_reply_slots = 1;`（默认 3；CMake 为 `TX_REPLY_SLOTS 1`）。没有可用回复槽时，节点保留请求，待槽位释放后才调用处理函数。异步驱动须报告 `DRAINED`，仅报告 `CONSUMED` 不会释放回复槽。没有 `serve` 路由时不分配回复池。
 
 ### 异步 TX：submit 与 completion
 

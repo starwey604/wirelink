@@ -12,11 +12,14 @@ static wl_err_t route(wl_endpoint_t *core, const wl_wire_frame_t *frame) {
   (void)core; (void)frame; return WL_ERR_NOT_SUPPORTED;
 }
 int main(void) {
-  wl_packet_config_t config = {.instance = 17, .rx_storage = &rx[0][0],
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  static wl_endpoint_metadata_t metadata;
+  wl_packet_config_t config = {
+      .rx_meta = rx_meta, .instance = 17, .rx_storage = &rx[0][0],
       .rx_storage_size = sizeof(rx), .rx_unit_size = sizeof(rx[0]), .submit = submit};
   if (wl_packet_init(&port, &config) != WL_OK) return 1;
   wl_endpoint_config_t endpoint_config = {.port = &port,
-      .storage = wl_endpoint_storage_uniform(&tx[0][0], sizeof(tx[0])),
+      .storage = wl_endpoint_storage_uniform(&tx[0][0], sizeof(tx[0]), &metadata),
       .route = route};
   if (wl_endpoint_init(&endpoint, &endpoint_config) != WL_OK) return 2;
   if (wl_endpoint_close(&endpoint) != WL_OK || wl_endpoint_step(&endpoint, 0, 16) != WL_OK)

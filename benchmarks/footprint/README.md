@@ -18,7 +18,7 @@ python benchmarks/footprint/compare.py before.json after.json
 The C probe uses the checked-in generated demo node's actual layout, plus
 packet port, stream, byte FIFO and call-handle sizes. Three representative assemblies split the node's bytes into port, RX slots,
 stream object, TX wire buffer and remaining node storage (including ABI
-padding). The native total uses `sizeof(demo_node_t)`. The stream layouts use
+padding, per-slot RX metadata, and role-specific TX and call records). The native total uses `sizeof(demo_node_t)`. The stream layouts use
 the generated prefix and the selected connector's bounds, including the
 extra byte per RX slot and the ABI alignment of each trailing member.
 The COBS assembly also includes a caller-selected FIFO and staging buffer.

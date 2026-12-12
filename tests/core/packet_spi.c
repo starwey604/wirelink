@@ -129,7 +129,9 @@ static void test_blocks(bool drdy) {
   wl_transport_t *t = wl_spi_transport(s);
   wl_packet_port_t port;
   uint8_t rx[8][BLOCK], tx[BLOCK];
-  assert(wl_packet_init(&port, &(wl_packet_config_t){.instance = 1, .rx_slots = 8, .submit = physical_submit, .user = t,
+  wl_packet_rx_meta_t rx_meta[8];
+  assert(wl_packet_init(&port, &(wl_packet_config_t){
+      .instance = 1, .rx_meta = rx_meta, .rx_slots = 8, .submit = physical_submit, .user = t,
       .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .rx_unit_size = BLOCK}) == WL_OK);
   wl_transport_attach_t info = {.port = &port, .rx_wire_max = 16, .tx_wire_max = BLOCK};
   assert(t->ops->attach(t, &info) == WL_ERR_INVALID_ARG);
@@ -301,11 +303,16 @@ static void test_sessions(void) {
   uint8_t rx[2][BLOCK + 1], tx[BLOCK], requests[WL_ENDPOINT_CALLS][32];
   wl_endpoint_session_t session;
   wl_packet_stream_t stream;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_endpoint_client_t client;
+  wl_endpoint_tx_t tx_meta[WL_ENDPOINT_CALLS];
   wl_node_layout_t layout = {
+    .rx_meta = rx_meta,
     .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .rx_frame_max = BLOCK - 4,
     .tx_frame_max = BLOCK - 4, .rx_wire_max = BLOCK, .tx_wire_max = BLOCK, .has_tx = 1,
-    .session = &session, .session_config = {.role = WL_SESSION_CLIENT, .lease_ms = 300},
-    .storage = {.requests = requests[0], .request_stride = 32}, .route = wl_endpoint_response,
+    .session = &session, .session_config = {.ops = &wl_endpoint_session_ops, .role = WL_SESSION_CLIENT, .lease_ms = 300},
+    .storage = {.requests = requests[0], .request_stride = 32,
+                .client = &client, .tx = tx_meta, .tx_capacity = WL_ENDPOINT_CALLS}, .route = wl_endpoint_response,
     .stream = &stream, .stream_ops = &framing, .stream_tx_wire = {tx, sizeof(tx)}
   };
   wl_node_t node;

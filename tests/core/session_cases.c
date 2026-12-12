@@ -97,6 +97,7 @@ static wl_err_t call(int value, wl_call_handle_t *handle) {
  * server's destination is selected explicitly when testing a second instance. */
 typedef struct {
   wl_node_t node;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_endpoint_session_t session;
   model_transport_t transport;
   wl_transport_ops_t ops;
@@ -159,8 +160,9 @@ static int bind_lease(lease_node_t *n, uint8_t role, uint32_t id, uint32_t lease
   n->ops.reset_peer = reset_peer;
   n->ops.take_link_loss = take_loss;
   n->transport = (model_transport_t){.base = {&n->ops}, .sink = forward_packet, .context = n};
-  wl_node_layout_t layout = {.instance = id, .session = role == WL_SESSION_NONE ? NULL : &n->session,
-      .session_config = {.role = role, .lease_ms = lease, .session_user = n,
+  wl_node_layout_t layout = {
+      .rx_meta = n->rx_meta, .instance = id, .session = role == WL_SESSION_NONE ? NULL : &n->session,
+      .session_config = {.ops = &wl_endpoint_session_ops, .role = role, .lease_ms = lease, .session_user = n,
                          .on_open = opened, .on_close = closed},
       .rx_storage = n->rx[0], .rx_storage_size = sizeof(n->rx), .rx_unit_size = 32,
       .rx_wire_max = 31, .tx_wire_max = 31, .route = count_route};
@@ -370,7 +372,7 @@ int session_run(wl_session_source_t native) {
   }
   CHECK(source_reads == reads);
   /* Test-only private-state seed: production exposes no operation-ID knob. */
-  client.endpoint.node.core.operation = UINT32_MAX - 1;
+  client.endpoint.client.operation = UINT32_MAX - 1;
   CHECK(call(80, &old) == WL_OK && old.operation == UINT32_MAX && drain() == 0);
   unsigned count = notifications;
   CHECK(call(90, &current) == WL_ERR_ID_EXHAUSTED && notifications == count);

@@ -21,19 +21,27 @@ static void drain(void) {
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size > 4096) return 0;
   CHECK(instance != UINT64_MAX);
-  wl_packet_config_t config = {.instance = ++instance, .rx_storage = &rx[0][0],
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_packet_config_t config = {
+    .rx_meta = rx_meta, .instance = ++instance, .rx_storage = &rx[0][0],
     .rx_unit_size = sizeof(rx[0]), .rx_storage_size = sizeof(rx), .submit = sink};
   CHECK(wl_packet_init(&port, &config) == WL_OK);
   wl_packet_stream_config_t connector = {.port = &port, .tx_storage = {tx, sizeof(tx)},
     .maximum_frame_size = 128, .physical_submit = sink};
-  int cobs = !size || !(data[0] & 1);
-  CHECK((cobs ? wl_packet_stream_cobs_crc16_init(&stream, &connector) :
-    wl_packet_stream_length16_none_init(&stream, &connector)) == WL_OK);
+  static const struct {
+    wl_err_t (*init)(wl_packet_stream_t *, const wl_packet_stream_config_t *);
+    wl_err_t (*feed)(wl_packet_stream_t *, const uint8_t *, size_t, size_t *);
+  } formats[] = {
+    {wl_packet_stream_cobs_crc16_init, wl_packet_stream_cobs_crc16_feed},
+    {wl_packet_stream_length16_none_init, wl_packet_stream_length16_none_feed},
+    {wl_packet_stream_length16_crc16_init, wl_packet_stream_length16_crc16_feed}
+  };
+  unsigned mode = size ? data[0] % 3U : 0U;
+  CHECK(formats[mode].init(&stream, &connector) == WL_OK);
   for (size_t offset = size ? 1 : 0; offset < size;) {
     size_t length = 1 + data[offset] % 32, consumed = 0;
     if (length > size - offset) length = size - offset;
-    (void)(cobs ? wl_packet_stream_cobs_crc16_feed(&stream, data + offset, length, &consumed) :
-      wl_packet_stream_length16_none_feed(&stream, data + offset, length, &consumed));
+    (void)formats[mode].feed(&stream, data + offset, length, &consumed);
     CHECK(consumed <= length); offset += consumed;
     drain();
     if (!consumed) { CHECK(wl_packet_stream_abort_rx(&stream) == WL_OK); ++offset; }

@@ -41,7 +41,9 @@ void wl_test_thread_produce(void) {
 }
 
 void wl_test_thread_setup(void) {
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_packet_config_t config = {
+      .rx_meta = rx_meta,
       .instance = 77U, .rx_storage = &storage[0][0],
       .rx_unit_size = sizeof(storage[0]), .rx_storage_size = sizeof(storage),
       .submit = sink

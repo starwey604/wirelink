@@ -67,11 +67,13 @@ typedef struct {
 } calculator_peer_handlers_t;
 struct calculator_peer_node {
   wl_node_t node;
+  wl_packet_rx_meta_t rx_meta[2U];
+  wl_endpoint_tx_t tx_meta[3U];
   calculator_peer_handlers_t handlers;
   union {
     peer_add_response_t add;
   } reply;
-  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[WL_ENDPOINT_REPLIES][20];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[3U][20];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][CALCULATOR_PEER_RX_UNIT_SIZE];
   calculator_peer_tx_write_fn tx_write;
 };

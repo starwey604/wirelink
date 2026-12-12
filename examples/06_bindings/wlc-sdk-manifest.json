@@ -41,18 +41,18 @@
     },
     {
       "path": "generated/calculator.c",
-      "size": 16140,
-      "digest": "0x07c0092895bfff44"
+      "size": 16281,
+      "digest": "0x3e40f72170857397"
     },
     {
       "path": "generated/calculator.h",
-      "size": 3626,
-      "digest": "0x7675f87db1f8807b"
+      "size": 3739,
+      "digest": "0xd8ec41c34c049a06"
     },
     {
       "path": "generated/calculator_manifest.json",
       "size": 1137,
-      "digest": "0xf57caf18f5f05414"
+      "digest": "0x8fa30403d2adef50"
     },
     {
       "path": "include/calculator/client.hpp",

@@ -99,9 +99,11 @@ static void usb_session(SessionCase scenario) {
   expected_run_event_thread = scenario == SessionCase::external_wake;
   PacketUsbAdapter adapter(config);
   wl_node_t node{};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_endpoint_session_t session{};
   struct Events { unsigned messages{}; wl_session_close_reason_t reason{}; } events;
   wl_node_layout_t layout{};
+  layout.rx_meta = rx_meta;
   layout.instance = 19;
   layout.rx_frame_max = layout.rx_wire_max = layout.tx_frame_max = layout.tx_wire_max = 64;
   layout.session = &session;
@@ -109,7 +111,7 @@ static void usb_session(SessionCase scenario) {
       [](void *p, uint32_t peer, wl_session_close_reason_t reason) {
         assert(peer == 19);
         static_cast<Events *>(p)->reason = reason;
-      }, &events};
+      }, &events, &wl_endpoint_session_ops};
   layout.user = &events;
   layout.route = [](wl_endpoint_t *ep, const wl_wire_frame_t *frame) -> wl_err_t {
     assert(frame->kind == WL_WIRE_MSG);
@@ -163,6 +165,7 @@ int main() {
   expected_run_event_thread = false;
   using namespace wirelink::astrial;
   wl_node_t node{};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_packet_port_t *port = &node.port;
   uint8_t rx[2][2048]{};
   PacketUsbConfig config;
@@ -171,6 +174,7 @@ int main() {
   for (uint32_t generation = 1; generation <= 3; ++generation) {
     PacketUsbAdapter adapter(config);
     wl_node_layout_t layout{};
+    layout.rx_meta = rx_meta;
     layout.instance = generation;
     layout.rx_frame_max = layout.rx_wire_max = 2048;
     layout.tx_frame_max = layout.tx_wire_max = 1036;
@@ -250,6 +254,7 @@ int main() {
     PacketUsbConfig config;
     PacketUsbAdapter adapter(config);
     wl_node_layout_t layout{};
+    layout.rx_meta = rx_meta;
     layout.instance = 4;
     layout.rx_frame_max = layout.rx_wire_max = 1036;
     layout.tx_frame_max = layout.tx_wire_max = 1036;
@@ -283,6 +288,7 @@ int main() {
     config.wake_user = &wakes;
     PacketUsbAdapter adapter(config);
     wl_node_layout_t layout{};
+    layout.rx_meta = rx_meta;
     layout.instance = 5;
     layout.rx_frame_max = layout.rx_wire_max = 1036;
     layout.tx_frame_max = layout.tx_wire_max = 1036;

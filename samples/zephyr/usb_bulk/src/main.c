@@ -56,8 +56,11 @@ int main(void) {
   uint32_t instance;
   int error = wl_session_next(environment.session, 0, &instance);
   if (error != WL_OK) { printk("Fresh USB instance unavailable: %d\n", error); return 1; }
-  wl_node_layout_t layout = {.instance = instance,
-    .storage = wl_endpoint_storage_uniform(snapshots[0], USB_SAMPLE_FRAME_MAX),
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  static wl_endpoint_metadata_t metadata;
+  wl_node_layout_t layout = {
+    .rx_meta = rx_meta, .instance = instance,
+    .storage = wl_endpoint_storage_uniform(snapshots[0], USB_SAMPLE_FRAME_MAX, &metadata),
     .route = route, .user = &application,
     .rx_storage = rx[0], .rx_storage_size = sizeof(rx), .rx_unit_size = sizeof(rx[0]),
     .rx_frame_max = USB_SAMPLE_FRAME_MAX, .rx_wire_max = USB_SAMPLE_FRAME_MAX,

@@ -50,8 +50,10 @@ void wl_test_thread_finish(void) {
   CHECK(wl_byte_fifo_commit(&fifo,0)==WL_OK);
   wl_byte_fifo_note_gap(&fifo);CHECK(wl_byte_fifo_take_gap(&fifo));CHECK(!wl_byte_fifo_take_gap(&fifo));
   static wl_packet_port_t port;static uint8_t rx[2][256],tx[256];
-  wl_packet_config_t pc={.instance=888,.rx_storage=&rx[0][0],.rx_unit_size=256,.rx_storage_size=sizeof(rx),
-      .submit=wl_packet_stream_cobs_crc16_submit,.user=&stream};
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_packet_config_t pc = {
+      .rx_meta = rx_meta, .instance = 888, .rx_storage = rx[0], .rx_unit_size = sizeof(rx[0]),
+      .rx_storage_size = sizeof(rx), .submit = wl_packet_stream_cobs_crc16_submit, .user = &stream};
   CHECK(wl_packet_init(&port,&pc)==WL_OK);
   wl_packet_stream_config_t sc={.port=&port,.tx_storage={tx,sizeof(tx)},.physical_submit=sink,.maximum_frame_size=100};
   CHECK(wl_packet_stream_cobs_crc16_init(&stream,&sc)==WL_OK);

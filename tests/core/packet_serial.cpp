@@ -48,7 +48,9 @@ int main() {
   const wl_node_stream_ops_t cobs = {wl_packet_stream_cobs_crc16_init,
       wl_packet_stream_cobs_crc16_submit, wl_packet_stream_cobs_crc16_feed,
       wl_packet_stream_abort_rx, wl_packet_stream_notify, WL_NODE_COBS_CRC16};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_node_layout_t layout{};
+  layout.rx_meta = rx_meta;
   layout.instance = 9001;
   layout.rx_storage = rx[0];
   layout.rx_storage_size = sizeof(rx);

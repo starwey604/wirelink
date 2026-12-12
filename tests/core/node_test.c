@@ -50,7 +50,9 @@ static void test_failed_stream_attach(void) {
   wl_node_t node = {0};
   wl_packet_stream_t stream;
   uint8_t rx[2][32], tx[32];
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_node_layout_t layout = {
+    .rx_meta = rx_meta,
     .rx_storage = &rx[0][0], .rx_storage_size = sizeof(rx), .rx_wire_max = 20U,
     .tx_wire_max = 20U, .rx_frame_max = 16U, .tx_frame_max = 16U,
     .stream = &stream, .stream_ops = &cobs, .stream_tx_wire = {tx, sizeof(tx)}
@@ -108,7 +110,9 @@ static void test_node_poll(void) {
   driver_t driver = {.base = {&ops}, .now = 100U, .wait_result = WL_ERR_NO_DATA};
   const wl_clock_t clock = {clock_now, &driver};
   wl_node_t node = {0};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   wl_node_layout_t layout = {
+    .rx_meta = rx_meta,
     .rx_frame_max = 16U, .rx_wire_max = 16U, .on_error = poll_from_callback, .user = &node
   };
   CHECK(wl_node_poll(NULL, clock, 100U) == WL_ERR_INVALID_ARG);
@@ -156,7 +160,9 @@ static void test_rx_rearm(void) {
   reuse.configure_rx = keep_rx;
   driver_t driver = {.base = {&reuse}};
   wl_node_t node = {0};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   const wl_node_layout_t layout = {
+    .rx_meta = rx_meta,
     .rx_frame_max = 16U, .rx_wire_max = 16U, .rx_unit_size = 64U,
     .rx_storage = driver.slots[0], .rx_storage_size = sizeof(driver.slots), .route = accept_frame
   };
@@ -186,7 +192,9 @@ int main(void) {
   test_frame_errors();
   test_rx_rearm();
   driver_t driver = {.base = {&ops}, .attach_result = WL_ERR_IO, .wait_result = WL_ERR_NO_DATA};
-  wl_node_layout_t layout = {.rx_frame_max = 16U, .rx_wire_max = 16U};
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_node_layout_t layout = {
+      .rx_meta = rx_meta, .rx_frame_max = 16U, .rx_wire_max = 16U};
   wl_node_t node = {0};
   layout.rx_route_count = 1U;
   CHECK(wl_node_bind_transport(&node, &layout, &driver.base) == WL_ERR_INVALID_ARG);

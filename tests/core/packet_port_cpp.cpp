@@ -13,6 +13,7 @@ static_assert(std::is_standard_layout_v<wl_packet_port_t>);
 
 struct Owner {
   wl_packet_port_t port;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
   uint8_t rx[WL_PACKET_RX_SLOTS][sizeof(uint32_t)];
   std::atomic<uint32_t> submitted{0};
 };
@@ -27,6 +28,7 @@ static wl_packet_submit_t submit(void *user, const uint8_t *data, size_t length,
 
 static void exercise(Owner &owner, uint32_t instance) {
   wl_packet_config_t config{};
+  config.rx_meta = owner.rx_meta;
   config.instance = instance;
   config.rx_storage = &owner.rx[0][0];
   config.rx_unit_size = sizeof(owner.rx[0]);

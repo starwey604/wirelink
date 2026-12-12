@@ -68,7 +68,8 @@ static wl_err_t bind_node(wl_node_t *node, const wl_node_layout_t *layout,
   node->tx_wire_max = layout->tx_wire_max;
   wl_packet_notify_fn wake = ops && ops->notify ? notify : NULL;
   wl_packet_config_t packet = {
-    .instance = instance, .rx_slots = layout->rx_slots, .rx_storage = rx.rx_storage, .rx_unit_size = rx.rx_unit_size,
+    .instance = instance, .rx_slots = layout->rx_slots, .rx_meta = layout->rx_meta,
+    .rx_storage = rx.rx_storage, .rx_unit_size = rx.rx_unit_size,
     .rx_storage_size = rx.rx_storage_size, .submit = stream ? stream->submit : submit,
     .notify = wake && stream ? stream->notify : wake,
     .user = stream ? (void *)node->stream : (void *)node

@@ -456,7 +456,9 @@ static wl_packet_submit_t unused_sink(void *user, const uint8_t *data, size_t le
   (void)user; (void)data; (void)length; (void)token; return WL_PACKET_FAILED;
 }
 ZTEST(udp_socket_contract, test_receive_into_core_claim_commit_and_abort) {
-  const wl_packet_config_t config = {.instance = 9981, .rx_storage = &slots[0][0],
+  static wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  const wl_packet_config_t config = {
+    .rx_meta = rx_meta, .instance = 9981, .rx_storage = &slots[0][0],
     .rx_storage_size = sizeof(slots), .rx_unit_size = FRAME_BOUND + 1,
     .submit = unused_sink};
   const uint8_t payload[] = {10, 20, 30};

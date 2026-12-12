@@ -222,12 +222,14 @@ typedef struct {
 } device_peer_handlers_t;
 struct device_peer_node {
   wl_node_t node;
+  wl_packet_rx_meta_t rx_meta[2U];
+  wl_endpoint_tx_t tx_meta[3U];
   device_peer_handlers_t handlers;
   union {
     peer_configure_response_t configure;
     peer_info_response_t get_info;
   } reply;
-  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[WL_ENDPOINT_REPLIES][228];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[3U][228];
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEVICE_PEER_RX_UNIT_SIZE];
   device_peer_tx_write_fn tx_write;
 };

@@ -31,13 +31,13 @@
   "artifacts": [
     {
       "path": "demo.c",
-      "size": 18136,
-      "digest": "0xfecd479de56c20d7"
+      "size": 18302,
+      "digest": "0x5b778051948fe175"
     },
     {
       "path": "demo.h",
-      "size": 4655,
-      "digest": "0x0e6c923de996ca7f"
+      "size": 4756,
+      "digest": "0xdefdd6727ebb20d6"
     }
   ],
   "nodes": [

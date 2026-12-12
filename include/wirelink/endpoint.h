@@ -33,6 +33,10 @@ enum {
   WL_SESSION_CLOSE_REJECTED
 };
 
+/* Only session-enabled layouts reference the lease state machine. */
+typedef struct wl_endpoint_session_ops wl_endpoint_session_ops_t;
+extern const wl_endpoint_session_ops_t wl_endpoint_session_ops;
+
 typedef void (*wl_session_open_fn)(void *user, uint32_t peer_session);
 typedef void (*wl_session_close_fn)(void *user, uint32_t peer_session,
                                     wl_session_close_reason_t reason);
@@ -42,6 +46,7 @@ typedef struct {
   wl_session_open_fn on_open;
   wl_session_close_fn on_close;
   void *session_user;
+  const wl_endpoint_session_ops_t *ops; /* &wl_endpoint_session_ops for a lease. */
 } wl_endpoint_session_config_t;
 
 /* Owner-only storage. pending describes the next control independently of the
@@ -103,16 +108,25 @@ struct wl_endpoint_call {
   void *user;
   uint32_t operation;
   uint32_t generation;
-  uint32_t deadline;
+  union {
+    uint32_t deadline; /* Waiting, or relative timeout until armed. */
+    int32_t status;    /* Terminal only. */
+  };
   uint16_t response_id;
-  wl_rpc_result_t result;
-  uint8_t state;
-  uint8_t sent;
-  uint8_t armed;
+  uint8_t flags;
+  uint8_t outcome;
 };
 
+/* Only outgoing RPCs need operation IDs or a terminal scan. A queued request
+ * is removed before call reuse; only the physical lease can outlive its call. */
 typedef struct {
-  uint32_t generation;
+  wl_endpoint_call_t calls[WL_ENDPOINT_CALLS];
+  uint32_t operation;
+  uint32_t flight_generation;
+  int (*terminal)(wl_endpoint_t *, uint32_t now, uint32_t last_operation);
+} wl_endpoint_client_t;
+
+typedef struct {
   uint16_t length;
   uint16_t message_id;
   uint8_t state;
@@ -129,10 +143,20 @@ typedef struct {
   uint16_t reply_stride;
   uint16_t message_capacity;
   uint8_t message_slots; /* 0 selects one slot if message storage is present. */
+  uint8_t reply_slots;   /* 0 selects three slots if reply storage is present. */
+  wl_endpoint_client_t *client; /* Required iff requests exist. */
+  wl_endpoint_tx_t *tx; /* Dense request, reply, then message records. */
+  uint8_t tx_capacity; /* Number of records in tx, not bytes. */
 } wl_endpoint_storage_t;
 
-static inline wl_endpoint_storage_t wl_endpoint_storage_uniform(uint8_t *base,
-                                                            uint16_t stride) {
+/* For hand-built uniform pools. Generated nodes supply only the arrays used. */
+typedef struct {
+  wl_endpoint_client_t client;
+  wl_endpoint_tx_t tx[WL_ENDPOINT_TX_COUNT];
+} wl_endpoint_metadata_t;
+
+static inline wl_endpoint_storage_t wl_endpoint_storage_uniform(
+    uint8_t *base, uint16_t stride, wl_endpoint_metadata_t *metadata) {
   wl_endpoint_storage_t storage = {
       base,
       base != NULL ? base + (size_t)WL_ENDPOINT_CALLS * stride : NULL,
@@ -141,6 +165,10 @@ static inline wl_endpoint_storage_t wl_endpoint_storage_uniform(uint8_t *base,
       stride,
       stride,
       (uint8_t)(base != NULL),
+      0U,
+      metadata ? &metadata->client : NULL,
+      metadata ? metadata->tx : NULL,
+      WL_ENDPOINT_TX_COUNT,
   };
   return storage;
 }
@@ -167,14 +195,13 @@ struct wl_endpoint {
   wl_endpoint_error_fn on_error;
   void *user;
   wl_endpoint_session_t *session;
-  wl_endpoint_call_t calls[WL_ENDPOINT_CALLS];
-  wl_endpoint_tx_t tx[WL_ENDPOINT_TX_SLOTS_MAX];
   wl_packet_borrow_t rx;
   wl_packet_token_t flight_token;
-  uint32_t operation;
   uint8_t flight;
   uint8_t tx_queue[WL_ENDPOINT_TX_QUEUE_CAP];
-  uint8_t msg_slots;
+  uint8_t request_slots;
+  uint8_t message_first;
+  uint8_t tx_slots;
   uint8_t msg_claim_slot;
   uint8_t tx_priority;
   uint8_t msg_policy;

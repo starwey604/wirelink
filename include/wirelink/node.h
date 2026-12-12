@@ -68,6 +68,7 @@ typedef struct {
   uint32_t instance; /* 0 = automatic */
   wl_endpoint_storage_t storage;
   wl_endpoint_route_fn route;
+  wl_packet_rx_meta_t *rx_meta; /* One entry per RX slot, even with a driver override. */
   uint8_t *rx_storage;
   size_t rx_storage_size;
   uint16_t rx_frame_max; /* Protocol-level RX cap (enforced even with larger USB RX slots) */

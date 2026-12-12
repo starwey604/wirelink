@@ -24,6 +24,8 @@ typedef struct {
 struct fixture {
   wl_endpoint_t endpoint;
   wl_packet_port_t port;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_endpoint_metadata_t metadata;
   uint8_t rx[2][128];
   uint8_t tx[WL_ENDPOINT_TX_COUNT][64];
   uint8_t frames[32][64];
@@ -195,12 +197,13 @@ static wl_err_t route(wl_endpoint_t *endpoint, const wl_wire_frame_t *frame) {
 
 static void init(fixture_t *f, uint32_t instance) {
   wl_packet_config_t port = {
+      .rx_meta = f->rx_meta,
       .instance = instance, .rx_storage = &f->rx[0][0], .rx_unit_size = sizeof(f->rx[0]),
       .rx_storage_size = sizeof(f->rx), .submit = sink, .user = f
   };
   CHECK(wl_packet_init(&f->port, &port) == WL_OK);
   wl_endpoint_config_t config = {.port = &f->port,
-      .storage = wl_endpoint_storage_uniform(&f->tx[0][0], sizeof(f->tx[0])),
+      .storage = wl_endpoint_storage_uniform(&f->tx[0][0], sizeof(f->tx[0]), &f->metadata),
       .route = route, .on_error = error, .user = f};
   CHECK(wl_endpoint_init(&f->endpoint, &config) == WL_OK);
   for (unsigned i = 0U; i < 8U; ++i) f->completions[i].fixture = f;
@@ -243,9 +246,9 @@ static void test_calls(void) {
   fixture_t f = {0};
   init(&f, 111U);
   for (unsigned i = 0U; i < 4U; ++i) CHECK(start(&f, i, i, 0U, 100U) == WL_OK);
-  uint32_t operation = f.endpoint.operation;
+  uint32_t operation = f.metadata.client.operation;
   CHECK(start(&f, 4U, 5U, 0U, 100U) == WL_ERR_WOULD_BLOCK);
-  CHECK(f.endpoint.operation == operation && f.submitted == 0U);
+  CHECK(f.metadata.client.operation == operation && f.submitted == 0U);
   run(&f, 0U);
   CHECK(f.submitted == 4U);
   for (unsigned i = 0U; i < 4U; ++i) {
@@ -299,8 +302,12 @@ static void test_physical_lease_and_callbacks(void) {
   run(&f, 2U);
   CHECK(start(&f, 4U, 4U, 2U, 10U) == WL_ERR_WOULD_BLOCK);
   CHECK(memcmp(saved, leased, length) == 0);
-  CHECK(wl_packet_tx_publish(&f.port, f.token, WL_PACKET_DRAINED) == WL_OK);
+  /* The old lease's failure must not terminate the new call in its slot. */
+  CHECK(f.completions[0].handle.slot == f.completions[1].handle.slot);
+  CHECK(wl_packet_tx_publish(&f.port, f.token, WL_PACKET_TX_ERROR) == WL_OK);
   f.sink_result = WL_PACKET_SENT;
+  CHECK(wl_endpoint_step(&f.endpoint, 2U, WL_ENDPOINT_BUDGET) == WL_ERR_IO);
+  CHECK(f.completions[1].count == 0U);
   run(&f, 2U);
   CHECK(start(&f, 4U, 4U, 2U, 10U) == WL_OK);
   inject(&f, 101U, 222U, f.completions[0].handle.operation, 0, 88U);
@@ -355,13 +362,36 @@ static void test_reply_backpressure(void) {
   CHECK(frame.kind == WL_WIRE_RPC_ERR);
   CHECK(wl_wire_rpc_read(frame.kind, frame.payload, frame.length, &metadata) == WL_OK);
   CHECK(metadata.status == -77 && metadata.length == 0U);
+
+  /* A serialized server cannot run the next handler until DRAINED, even
+   * after CONSUMED. There are no request or ordinary TX records here. */
+  fixture_t single = {.sink_result = WL_PACKET_STARTED};
+  init(&single, 445U);
+  wl_endpoint_tx_t tx;
+  wl_endpoint_config_t config = {.port = &single.port, .route = route,
+      .storage = {.tx = &tx, .tx_capacity = 1U, .replies = single.tx[0],
+                  .reply_stride = sizeof(single.tx[0]), .reply_slots = 1U}};
+  CHECK(wl_endpoint_init(&single.endpoint, &config) == WL_OK);
+  CHECK(wl_endpoint_cancel(&single.endpoint, (wl_call_handle_t){.instance = 445U}) == WL_ERR_NOT_FOUND);
+  inject(&single, 100U, 999U, 1U, 0, 1U);
+  inject(&single, 100U, 999U, 2U, 0, 2U);
+  run(&single, 0U);
+  CHECK(single.handled == 1U && single.endpoint.rx_held);
+  CHECK(wl_packet_tx_publish(&single.port, single.token, WL_PACKET_CONSUMED) == WL_OK);
+  run(&single, 1U);
+  CHECK(single.handled == 1U && !ready(&single, 1U));
+  CHECK(wl_packet_tx_publish(&single.port, single.token, WL_PACKET_DRAINED) == WL_OK);
+  single.sink_result = WL_PACKET_SENT;
+  run(&single, 2U);
+  CHECK(single.handled == 2U && single.submitted == 2U && !single.endpoint.rx_held);
+  CHECK(wl_endpoint_close(&single.endpoint) == WL_OK && wl_endpoint_quiescent(&single.endpoint));
 }
 
 static void test_errors_close_and_wrap(void) {
   fixture_t f = {.sink_result = WL_PACKET_FAILED};
   init(&f, 555U);
   CHECK(start(&f, 0U, 13U, 0U, 10U) == WL_ERR_CORRUPT_PAYLOAD);
-  CHECK(f.endpoint.operation == 0U && f.completions[0].count == 0U);
+  CHECK(f.metadata.client.operation == 0U && f.completions[0].count == 0U);
   CHECK(start(&f, 0U, 1U, UINT32_MAX - 4U, 10U) == WL_OK);
   CHECK(wl_endpoint_step(&f.endpoint, UINT32_MAX - 4U, 16U) == WL_ERR_IO);
   CHECK(f.completions[0].count == 1U && f.completions[0].result.outcome == WL_RPC_LOCAL_ERROR);
@@ -392,7 +422,7 @@ static void test_errors_close_and_wrap(void) {
   init(&f, 556U);
   CHECK(wl_endpoint_cancel(&f.endpoint, old_call) == WL_ERR_NOT_FOUND);
   CHECK(wl_packet_tx_publish(&f.port, old_token, WL_PACKET_DRAINED) == WL_ERR_NOT_FOUND);
-  f.endpoint.operation = UINT32_MAX;
+  f.metadata.client.operation = UINT32_MAX;
   CHECK(start(&f, 4U, 4U, 0U, 10U) == WL_ERR_ID_EXHAUSTED);
   wl_packet_claim_t claim;
   CHECK(wl_packet_rx_claim(&f.port, 64U, &claim) == WL_OK);
@@ -411,7 +441,8 @@ static void test_message_slots(void) {
       init(&f, 950U);
       uint8_t pool[WL_ENDPOINT_MSG_SLOTS_MAX][8];
       wl_endpoint_config_t config = {.port = &f.port, .msg_policy = policy,
-          .storage = {.message = pool[0], .message_capacity = sizeof(pool[0]), .message_slots = slots}};
+          .storage = {.tx = f.metadata.tx, .tx_capacity = slots,
+                      .message = pool[0], .message_capacity = sizeof(pool[0]), .message_slots = slots}};
       CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
       CHECK(wl_endpoint_msg_commit(&f.endpoint, 8) == WL_ERR_WOULD_BLOCK);
       f.send_during_submit = slots == 1;
@@ -521,8 +552,8 @@ static void test_budget_deadline_and_response_boundary(void) {
   inject(&g, 101U, 904U, g.completions[1].handle.operation, 0, 42U);run(&g, 11U);
   CHECK(g.completions[1].count == 1U && g.completions[1].value == 42U);
   fixture_t h = {0};init(&h, 905U);
-  for (unsigned i = 0U; i < 4U; ++i) h.endpoint.calls[i].generation = UINT32_MAX;
-  CHECK(start(&h, 0U, 1U, 0U, 10U) == WL_ERR_ID_EXHAUSTED && h.endpoint.operation == 0U);
+  for (unsigned i = 0U; i < 4U; ++i) h.metadata.client.calls[i].generation = UINT32_MAX;
+  CHECK(start(&h, 0U, 1U, 0U, 10U) == WL_ERR_ID_EXHAUSTED && h.metadata.client.operation == 0U);
 }
 
 static void test_simultaneous_deadlines(void) {
@@ -653,6 +684,8 @@ static void test_optional_storage(void) {
     fixture_t f = {0};
     init(&f, 911U);
     wl_endpoint_config_t config = {.port = &f.port, .storage = {
+        .client = mask & 1U ? &f.metadata.client : NULL,
+        .tx = mask ? f.metadata.tx : NULL, .tx_capacity = WL_ENDPOINT_TX_COUNT,
         .requests = mask & 1U ? &f.tx[0][0] : NULL,
         .request_stride = mask & 1U ? 64U : 0U,
         .replies = mask & 2U ? &f.tx[4][0] : NULL,
@@ -665,10 +698,16 @@ static void test_optional_storage(void) {
       wl_endpoint_config_t invalid = config;
       invalid.storage.message_slots = 1U;
       CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
-      invalid.storage = wl_endpoint_storage_uniform(&f.tx[0][0], 64U);
+      invalid.storage = wl_endpoint_storage_uniform(&f.tx[0][0], 64U, &f.metadata);
+      invalid.storage.reply_slots = 2U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.storage.reply_slots = 3U;
+      invalid.storage.tx_capacity = WL_ENDPOINT_TX_COUNT - 1U;
+      CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
+      invalid.storage.tx_capacity = WL_ENDPOINT_TX_COUNT;
       invalid.storage.message_slots = WL_ENDPOINT_MSG_SLOTS_MAX + 1U;
       CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
-      invalid.storage = wl_endpoint_storage_uniform(NULL, 0U);
+      invalid.storage = wl_endpoint_storage_uniform(NULL, 0U, NULL);
       invalid.tx_priority = WL_TX_PRIORITY_RPC_FIRST + 1U;
       CHECK(wl_endpoint_init(&f.endpoint, &invalid) == WL_ERR_INVALID_ARG);
       invalid.tx_priority = WL_TX_PRIORITY_FIFO;
@@ -722,7 +761,7 @@ static void test_session_flight(void) {
   CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_ERR_NOT_SUPPORTED);
   CHECK(f.errors == 1);
   wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
-      .session = &session, .session_config = {.role = WL_SESSION_CLIENT}};
+      .session = &session, .session_config = {.ops = &wl_endpoint_session_ops, .role = WL_SESSION_CLIENT}};
   CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_ERR_INVALID_ARG);
   config.session_config.lease_ms = UINT32_MAX;
   CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_ERR_INVALID_ARG);
@@ -770,7 +809,7 @@ static void test_server_control_priority(void) {
   wl_endpoint_session_t s;
   init(&f, 11);
   wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
-      .session = &s, .session_config = {.role = WL_SESSION_SERVER, .lease_ms = 20}};
+      .session = &s, .session_config = {.ops = &wl_endpoint_session_ops, .role = WL_SESSION_SERVER, .lease_ms = 20}};
   CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
   CHECK(start(&f, 0, 1, 0, 100) == WL_ERR_NOT_CONNECTED);
   CHECK(send_msg(&f.endpoint, 102, 1) == WL_ERR_NOT_CONNECTED);
@@ -814,7 +853,7 @@ static void test_session_terminals(void) {
     wl_endpoint_session_t s;
     init(&f, 77);
     wl_endpoint_config_t config = {.port = &f.port, .route = route, .storage = f.endpoint.storage,
-        .session = &s, .session_config = {.role = WL_SESSION_CLIENT, .lease_ms = 9}};
+        .session = &s, .session_config = {.ops = &wl_endpoint_session_ops, .role = WL_SESSION_CLIENT, .lease_ms = 9}};
     CHECK(wl_endpoint_init(&f.endpoint, &config) == WL_OK);
     control(&f, WL_WIRE_SESSION_ACK, 77, 9, 0);
     CHECK(wl_endpoint_step(&f.endpoint, 0, 16) == WL_OK);

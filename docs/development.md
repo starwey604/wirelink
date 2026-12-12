@@ -102,6 +102,10 @@ west twister -T samples/zephyr \
 python3 benchmarks/footprint/footprint.py --no-digests --json build/footprint.json
 ```
 
+Cortex-M4 静态 RAM 对照：用 `wlc compile tests/fixtures/static_endpoint/session.wl --node lease_server --out-dir build/lease` 生成默认节点，再加 `--tx-reply-slots 1` 生成单槽版本。以 Zephyr SDK 1.0.1 的 GCC 14.3.0、`-mcpu=cortex-m4 -mthumb -Os` 编译声明全局 `lease_server_node_t` 的 C 文件，用 `arm-zephyr-eabi-nm -S -t d` 读取符号大小。默认三槽为 **452 B**，单槽为 **400 B**，均含租约状态、两个 RX 槽和各自的元数据。两者都不分配出站调用记录。回复步长为 20 B，每条 TX 记录为 6 B。
+
+更新布局后请用配套 WLC 重新生成节点和 SDK，并重新编译所有使用方。按 `-ffunction-sections -fdata-sections` 编译并以 `--gc-sections` 链接时，无会话节点可裁去租约状态机。检查 map 时，直接编解码仍可能使用变长整数和未知字段跳过函数；这些函数不依赖通用描述符编解码器。
+
 ---
 
 ## 三、按修改模块定位源代码与对应测试
@@ -129,4 +133,4 @@ python3 tests/tutorials/doc_sources.py
 ctest --test-dir build/core -R wirelink_tutorial_doc_sources --output-on-failure
 ```
 
-体积报告应同时列出节点、端口、RX、stream、FIFO 与 TX 存储；缓冲移到结构体内部不等于减少总 RAM。本机 x86-64 双向 demo 的 native 节点为 832 B，length16 节点为 984 B，COBS 节点加示例 FIFO 为 1,100 B。对象统计中的进程级自动实例号另占 `.bss` 4 B；不要把对象总和或 `sizeof(node)` 当作最终固件资源。
+体积报告应同时列出节点、端口、RX、stream、FIFO 与 TX 存储；缓冲移到结构体内部不等于减少总 RAM。本机 x86-64 双向 demo 的 native 节点为 816 B，length16 节点为 968 B，COBS 节点加示例 FIFO 为 1,084 B。对象统计中的进程级自动实例号另占 `.bss` 4 B；不要把对象总和或 `sizeof(node)` 当作最终固件资源。

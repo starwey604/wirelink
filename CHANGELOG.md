@@ -2,6 +2,13 @@
 
 ## 1.0.0
 
+- Size node metadata by route and RX depth. Serialized servers can select
+  `tx_reply_slots = 1;` (CMake: `TX_REPLY_SLOTS 1`) instead of three replies.
+  Regenerate nodes and SDKs with the matching WLC and rebuild consumers;
+  the storage layout changed, but the wire format and bind APIs did not.
+- Use a 32-byte CRC-16 table and allow section GC to discard lease handling
+  from stateless applications.
+
 - Adopt SemVer for Wirelink, WLC and generated C. Regenerate pre-1.0 sources and SDKs, then rebuild consumers. Use `wirelink_wlc_generate` for both codecs and nodes. See [compatibility](docs/README-en.md#compatibility).
 
 - Host `Executor::execute` and callable `Session::run` borrow synchronous work

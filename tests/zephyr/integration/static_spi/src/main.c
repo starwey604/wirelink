@@ -342,7 +342,9 @@ ZTEST(static_spi, test_peripheral_leases) {
   wl_transport_t *t = wl_zephyr_spi_transport(&peer, &p);
   uint8_t slots[2][BLOCK];
   wl_packet_port_t port;
-  wl_packet_config_t pc = {.submit = submit_to_peer, .user = t,
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_packet_config_t pc = {
+    .rx_meta = rx_meta, .submit = submit_to_peer, .user = t,
     .rx_storage = slots[0], .rx_storage_size = sizeof(slots), .rx_unit_size = BLOCK};
   wl_transport_attach_t info = {.port = &port, .rx_wire_max = BLOCK,
     .tx_wire_max = BLOCK, .framing = WL_NODE_LENGTH16_CRC16};

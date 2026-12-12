@@ -8,6 +8,8 @@
 typedef struct { wl_call_handle_t handle; unsigned callbacks; uint32_t copied; } job_t;
 typedef struct {
   wl_endpoint_t core; wl_packet_port_t port;
+  wl_packet_rx_meta_t rx_meta[WL_PACKET_RX_SLOTS];
+  wl_endpoint_metadata_t metadata;
   uint8_t rx[2][256], tx[WL_ENDPOINT_TX_COUNT][64], captured[256];
   const uint8_t *borrowed; size_t length;
   wl_packet_token_t token;
@@ -80,11 +82,12 @@ static void close_fixture(fixture_t *f) {
 }
 static void init(fixture_t *f) {
   CHECK(identity != UINT32_MAX);
-  wl_packet_config_t packet = {.instance = ++identity, .rx_storage = &f->rx[0][0],
+  wl_packet_config_t packet = {
+    .rx_meta = f->rx_meta, .instance = ++identity, .rx_storage = &f->rx[0][0],
     .rx_unit_size = sizeof(f->rx[0]), .rx_storage_size = sizeof(f->rx), .submit = sink, .user = f};
   CHECK(wl_packet_init(&f->port, &packet) == WL_OK);
   wl_endpoint_config_t config = {.port = &f->port,
-    .storage = wl_endpoint_storage_uniform(&f->tx[0][0], sizeof(f->tx[0])),
+    .storage = wl_endpoint_storage_uniform(&f->tx[0][0], sizeof(f->tx[0]), &f->metadata),
     .route = route};
   CHECK(wl_endpoint_init(&f->core, &config) == WL_OK);
 }
