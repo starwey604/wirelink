@@ -73,7 +73,7 @@ public:
   wl_byte_fifo_t fifo{};
   wl_packet_stream_t *stream{};
   std::vector<uint8_t> owned_fifo;
-  std::unique_ptr<Serial> serial;
+  std::unique_ptr<::astrial::Serial> serial;
   PacketSerialConfig config;
   wl_span_t fifo_storage;
   std::atomic<bool> stopping{false}, fault{false}, paused{false};
@@ -129,7 +129,7 @@ wl_err_t PacketSerialAdapter::attach(const wl_transport_attach_t &layout) {
   p.stream = layout.stream;
   const auto error = wl_byte_fifo_init(&p.fifo, p.fifo_storage, notify, this);
   if (error != WL_OK) return error;
-  auto opened = Serial::builder()
+  auto opened = ::astrial::Serial::builder()
                     .baud_rate(c.baud_rate)
                     .parity(c.parity)
                     .stop_bits(c.stop_bits)
@@ -137,7 +137,7 @@ wl_err_t PacketSerialAdapter::attach(const wl_transport_attach_t &layout) {
                     .auto_reconnect(false)
                     .open(c.port);
   if (!opened) return WL_ERR_IO;
-  p.serial = std::make_unique<Serial>(std::move(*opened));
+  p.serial = std::make_unique<::astrial::Serial>(std::move(*opened));
   p.started = p.started_once = true;
   p.serial->on_disconnect([&p](const std::error_code &) {
     if (!p.stopping.load(std::memory_order_acquire))

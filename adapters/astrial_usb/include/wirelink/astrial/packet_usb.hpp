@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ASTRIAL_PACKET_USB_HPP_
 #define WIRELINK_ASTRIAL_PACKET_USB_HPP_
-#include <astrial/Usb.hpp>
+#include <astrial/usb.hpp>
 #include <chrono>
 #include <memory>
 #include "wirelink/transport.h"
@@ -10,7 +10,7 @@
 namespace wirelink::astrial {
 enum class PacketUsbFault { none, transfer, boundary_lost, invalid_completion, disconnected };
 struct PacketUsbConfig {
-  UsbBulkConfig usb;
+  ::astrial::usb::BulkConfig usb;
   wl_transport_rx_override_t rx{}; // Optional slots, each a multiple of the USB IN packet size.
   void (*wake)(void *){}; // Nonblocking; may run on I/O thread.
   void *wake_user{};
@@ -38,7 +38,7 @@ public:
   bool stopped() const;
   PacketUsbFault fault() const;
   PacketUsbStats stats() const;
-  UsbBulkEndpointInfo endpoint_info() const;
+  ::astrial::usb::EndpointInfo endpoint_info() const;
   bool wait_for_activity(std::chrono::nanoseconds);
   static wl_packet_submit_t submit(void *, const uint8_t *, size_t, wl_packet_token_t);
   static void notify(void *);

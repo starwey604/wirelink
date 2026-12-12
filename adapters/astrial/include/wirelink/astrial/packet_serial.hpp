@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ASTRIAL_PACKET_SERIAL_HPP_
 #define WIRELINK_ASTRIAL_PACKET_SERIAL_HPP_
-#include <astrial/Serial.hpp>
+#include <astrial/serial.hpp>
 #include "wirelink/byte_fifo.h"
 #include "wirelink/io_readiness.h"
 #include <memory>
@@ -10,9 +10,9 @@ namespace wirelink::astrial {
 struct PacketSerialConfig {
   std::string port;
   uint32_t baud_rate{115200};
-  Parity parity{Parity::None};
-  StopBits stop_bits{StopBits::One};
-  DataBits data_bits{DataBits::Eight};
+  ::astrial::Parity parity{::astrial::Parity::None};
+  ::astrial::StopBits stop_bits{::astrial::StopBits::One};
+  ::astrial::DataBits data_bits{::astrial::DataBits::Eight};
   // Optional nonblocking owner-side physical boundary query. >0 drained,
   // 0 pending, <0 definite I/O error. Astrial write completion consumes source
   // memory; with no query, that completion admits the next write.

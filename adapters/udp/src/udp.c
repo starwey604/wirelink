@@ -76,7 +76,7 @@ struct wl_udp {
   wl_err_t (*decode)(uint8_t *, size_t, size_t *);
   uint8_t framing;
   bool started, connected, have_peer, peer_learned, learn_peer, session_server;
-  bool verify_source_until_empty, rx_claimed, tx_blocked, more_rx;
+  bool rx_claimed, tx_blocked, more_rx;
   wl_atomic_bool_t waiting, wake;
 };
 
@@ -287,16 +287,13 @@ static wl_err_t set_peer(wl_udp_t *udp, const endpoint_t *peer, bool learned) {
     bool connected = connect(udp->data_fd, &peer->u.addr, peer->len) == 0;
     if (!connected && !learned) {
 #ifdef UDP_BSD
-      if (udp->have_peer) {
+      if (udp->have_peer)
         udp->connected = connect(udp->data_fd, &udp->peer.u.addr, udp->peer.len) == 0;
-        udp->verify_source_until_empty = udp->connected;
-      }
 #endif
       return WL_ERR_IO;
     }
-    /* A learned source is still usable via sendto after a failed connect.
-     * On success, queued datagrams may predate the kernel's source filter. */
-    udp->connected = udp->verify_source_until_empty = connected;
+    /* A learned source is still usable via sendto after a failed connect. */
+    udp->connected = connected;
   }
   udp->peer = *peer;
   udp->have_peer = true;
@@ -313,7 +310,7 @@ static void reset_peer(wl_transport_t *transport) {
     ++udp->stats.errors;
     return;
   }
-  udp->have_peer = udp->peer_learned = udp->verify_source_until_empty = udp->tx_blocked = false;
+  udp->have_peer = udp->peer_learned = udp->tx_blocked = false;
   /* Committed datagrams have lost their source. An OPEN queued behind CLOSE
    * must not establish a peer we just forgot. */
   wl_packet_borrow_t stale;
@@ -423,7 +420,7 @@ static wl_err_t publish_rx(wl_udp_t *udp, size_t received, const endpoint_t *sou
     reject_rx(udp);
     return WL_OK;
   }
-  if (udp->session_server && udp->learn_peer && source &&
+  if (udp->session_server && udp->learn_peer &&
       (!udp->have_peer || !same_endpoint(source, &udp->peer))) {
     wl_wire_frame_t frame;
     wl_session_frame_t control;
@@ -447,7 +444,7 @@ static wl_err_t publish_rx(wl_udp_t *udp, size_t received, const endpoint_t *sou
   }
   if (!udp->have_peer) {
     wl_wire_frame_t frame;
-    if (!udp->learn_peer || !source || wl_wire_native_none_read(data, received, &frame) != WL_OK) {
+    if (!udp->learn_peer || wl_wire_native_none_read(data, received, &frame) != WL_OK) {
       reject_rx(udp);
       return WL_OK;
     }
@@ -475,24 +472,16 @@ static wl_err_t service_rx(wl_udp_t *udp) {
       if (result != WL_OK) return result;
       udp->rx_claimed = true;
     }
-    bool check_source = !udp->connected || udp->verify_source_until_empty;
     endpoint_t source = {0};
     char *bytes = (char *)udp->rx_claim.span.data;
     int capacity = (int)(udp->maximum_datagram_size + 1);
     int received, err;
     do {
-      if (check_source) {
-        source.len = sizeof(source.u.storage);
-        received = (int)recvfrom(udp->data_fd, bytes, capacity, 0, &source.u.addr, &source.len);
-      } else {
-        received = (int)recv(udp->data_fd, bytes, capacity, 0);
-      }
+      source.len = sizeof(source.u.storage);
+      received = (int)recvfrom(udp->data_fd, bytes, capacity, 0, &source.u.addr, &source.len);
       err = received < 0 ? socket_error() : 0;
     } while (err == ERR_INTERRUPTED);
-    if (would_block(err)) {
-      udp->verify_source_until_empty = false;
-      return WL_OK; /* Keep the idle RX reservation. */
-    }
+    if (would_block(err)) return WL_OK; /* Keep the idle RX reservation. */
     if (udp->connected && err == ERR_PEER_UNREACHABLE) continue; /* Bounded by service_budget. */
     if (err && err != ERR_MESSAGE_SIZE) {
       (void)wl_packet_rx_abort(udp->port, &udp->rx_claim);
@@ -500,13 +489,15 @@ static wl_err_t service_rx(wl_udp_t *udp) {
       ++udp->stats.errors;
       return WL_ERR_IO;
     }
-    if (received <= 0 || (size_t)received > udp->maximum_datagram_size ||
-        (check_source && udp->have_peer && !same_endpoint(&source, &udp->peer) &&
+    /* Even after an empty read, a datagram admitted before a peer change
+     * can still reach the socket queue with the old source. */
+    if (received <= 0 || (size_t)received > udp->maximum_datagram_size || !source.len ||
+        (udp->have_peer && !same_endpoint(&source, &udp->peer) &&
          !(udp->session_server && udp->peer_learned))) {
       reject_rx(udp);
       continue;
     }
-    wl_err_t result = publish_rx(udp, (size_t)received, check_source ? &source : NULL);
+    wl_err_t result = publish_rx(udp, (size_t)received, &source);
     if (result != WL_OK) return result;
   }
   udp->more_rx = true;

@@ -9,11 +9,11 @@
 #include <utility>
 
 namespace {
-UsbBulkDevice::ReadBufferProvider provider;
-UsbBulkDevice::ReadCallback read_done;
-UsbBulkDevice::WriteCallback write_done;
+::astrial::usb::BulkDevice::ReadBufferProvider provider;
+::astrial::usb::BulkDevice::ReadCallback read_done;
+::astrial::usb::BulkDevice::WriteCallback write_done;
 std::function<void(const std::error_code &)> disconnected;
-UsbBorrowedBuffer active;
+::astrial::usb::BorrowedBuffer active;
 std::span<const uint8_t> leased;
 bool inline_write;
 bool expected_run_event_thread;
@@ -36,18 +36,20 @@ void transmit(std::error_code error = {}) {
   cb(error, error ? 0 : n);
 }
 }
-class UsbBulkDevice::Impl {};
-UsbBulkDevice::UsbBulkDevice(std::unique_ptr<Impl> value) : m_impl(std::move(value)) {}
-UsbBulkDevice::~UsbBulkDevice() = default;
-UsbBulkDevice::UsbBulkDevice(UsbBulkDevice &&) noexcept = default;
-UsbBulkDevice &UsbBulkDevice::operator=(UsbBulkDevice &&) noexcept = default;
-std::error_code make_error_code(UsbError e) { return {int(e), std::generic_category()}; }
-tl::expected<UsbBulkDevice, std::error_code> UsbBulkDevice::open(const UsbBulkConfig &c) {
+
+namespace astrial::usb {
+class BulkDevice::Impl {};
+BulkDevice::BulkDevice(std::unique_ptr<Impl> value) : m_impl(std::move(value)) {}
+BulkDevice::~BulkDevice() = default;
+BulkDevice::BulkDevice(BulkDevice &&) noexcept = default;
+BulkDevice &BulkDevice::operator=(BulkDevice &&) noexcept = default;
+std::error_code make_error_code(Error e) { return {int(e), std::generic_category()}; }
+tl::expected<BulkDevice, std::error_code> BulkDevice::open(const BulkConfig &c) {
   assert(c.read_queue_depth == 1 && !c.auto_reconnect);
   assert(c.run_event_thread == expected_run_event_thread);
-  return UsbBulkDevice(std::make_unique<Impl>());
+  return BulkDevice(std::make_unique<Impl>());
 }
-tl::expected<bool, std::error_code> UsbBulkDevice::poll_events(std::chrono::microseconds) {
+tl::expected<bool, std::error_code> BulkDevice::poll_events(std::chrono::microseconds) {
   ++polls;
   bool any = false;
   if (poll_pending_write && write_done) {
@@ -61,34 +63,35 @@ tl::expected<bool, std::error_code> UsbBulkDevice::poll_events(std::chrono::micr
   }
   if (poll_pending_disconnect) {
     poll_pending_disconnect = false;
-    disconnected(make_error_code(UsbError::DeviceDisconnected));
+    disconnected(make_error_code(Error::DeviceDisconnected));
     any = true;
   }
   return any;
 }
-UsbBulkEndpointInfo UsbBulkDevice::endpoint_info() const noexcept { return {64, 64}; }
-tl::expected<void, std::error_code> UsbBulkDevice::start_reads_borrowed(
+EndpointInfo BulkDevice::endpoint_info() const noexcept { return {64, 64}; }
+tl::expected<void, std::error_code> BulkDevice::start_reads_borrowed(
     ReadBufferProvider p, ReadCallback c) {
   provider = std::move(p); read_done = std::move(c); arm(); return {};
 }
-void UsbBulkDevice::resume_reads() { ++resumes; arm(); }
-void UsbBulkDevice::on_disconnect(std::function<void(const std::error_code &)> c) {
+void BulkDevice::resume_reads() { ++resumes; arm(); }
+void BulkDevice::on_disconnect(std::function<void(const std::error_code &)> c) {
   disconnected = std::move(c);
 }
-void UsbBulkDevice::close() {
+void BulkDevice::close() {
   provider = {};
-  if (!active.bytes.empty()) receive(0, make_error_code(UsbError::TransferCancelled));
-  if (write_done) transmit(make_error_code(UsbError::TransferCancelled));
+  if (!active.bytes.empty()) receive(0, make_error_code(Error::TransferCancelled));
+  if (write_done) transmit(make_error_code(Error::TransferCancelled));
   read_done = {}; disconnected = {};
 }
-tl::expected<void, std::error_code> UsbBulkDevice::async_write_borrowed(
-    std::span<const uint8_t> data, WriteCallback done, UsbWriteOptions options) {
+tl::expected<void, std::error_code> BulkDevice::async_write_borrowed(
+    std::span<const uint8_t> data, WriteCallback done, WriteOptions options) {
   assert(options.append_zero_length_packet);
   assert(!write_done);
   if (inline_write) done({}, data.size());
   else { leased = data; write_done = std::move(done); }
   return {};
 }
+} // namespace astrial::usb
 
 enum class SessionCase { graceful_close, link_loss, external_wake };
 
@@ -233,7 +236,7 @@ int main() {
     } else {
       assert(wl_packet_tx_publish(port, old_token, WL_PACKET_DRAINED) == WL_ERR_NOT_FOUND);
       if (generation == 2) receive(2048);
-      else disconnected(make_error_code(UsbError::DeviceDisconnected));
+      else disconnected(::astrial::usb::make_error_code(::astrial::usb::Error::DeviceDisconnected));
       assert(adapter.ready() && adapter.fault() != PacketUsbFault::none);
       assert(!node.transport->ops->take_link_loss(node.transport));
       unsigned before = resumes;

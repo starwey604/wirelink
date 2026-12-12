@@ -56,7 +56,7 @@ public:
       wl_packet_activity(port);
     }
   }
-  UsbBorrowedBuffer acquire() {
+  ::astrial::usb::BorrowedBuffer acquire() {
     if (stopping.load(std::memory_order_acquire) || fault.load() != PacketUsbFault::none)
       return {};
     if (claimed) { fail(PacketUsbFault::invalid_completion); return {}; }
@@ -72,7 +72,7 @@ public:
     paused.store(false, std::memory_order_release);
     return {{claim.span.data, claim.span.length}, claim.token.sequence};
   }
-  void received(const std::error_code &error, UsbBorrowedBuffer buffer, size_t length) {
+  void received(const std::error_code &error, ::astrial::usb::BorrowedBuffer buffer, size_t length) {
     // Reject an old callback without aborting a newer claim.
     if (!claimed || buffer.token != claim.token.sequence ||
         buffer.bytes.data() != claim.span.data || buffer.bytes.size() != claim.span.length) {
@@ -80,7 +80,7 @@ public:
       return;
     }
     const bool cancel = stopping.load(std::memory_order_acquire) &&
-        error == make_error_code(UsbError::TransferCancelled);
+        error == ::astrial::usb::make_error_code(::astrial::usb::Error::TransferCancelled);
     if (error || length >= claim.span.length || !length) {
       (void)wl_packet_rx_abort(port, &claim);
       claimed = false;
@@ -110,7 +110,7 @@ public:
     const bool success = !error && tx_length == length;
     tx_sequence.store(0, std::memory_order_release);
     const bool cancel = stopping.load(std::memory_order_acquire) &&
-        error == make_error_code(UsbError::TransferCancelled);
+        error == ::astrial::usb::make_error_code(::astrial::usb::Error::TransferCancelled);
     if (success) { tx_bytes.fetch_add(length, std::memory_order_relaxed); ++tx_units; }
     else if (!cancel) ++errors;
     // Clear adapter admission before publication wakes an owner/new submit.
@@ -141,7 +141,7 @@ public:
   }
   std::unique_ptr<uint8_t, RxDeleter> owned_rx;
   wl_packet_port_t *port{};
-  std::unique_ptr<UsbBulkDevice> device;
+  std::unique_ptr<::astrial::usb::BulkDevice> device;
   PacketUsbConfig config;
   size_t read_size{}, maximum_frame{};
   bool claimed{}; // I/O thread only, or owner after join.
@@ -213,19 +213,19 @@ wl_err_t PacketUsbAdapter::attach(const wl_transport_attach_t &layout) {
   usb.read_queue_depth = 1;
   usb.auto_reconnect = false;
   usb.run_event_thread = !p.owner_driven;
-  auto opened = UsbBulkDevice::open(usb);
+  auto opened = ::astrial::usb::BulkDevice::open(usb);
   if (!opened) return WL_ERR_IO;
   const auto info = opened->endpoint_info();
   if (!info.maximum_packet_size_in || !info.maximum_packet_size_out ||
       p.read_size % info.maximum_packet_size_in) return WL_ERR_INVALID_ARG;
-  p.device = std::make_unique<UsbBulkDevice>(std::move(*opened));
+  p.device = std::make_unique<::astrial::usb::BulkDevice>(std::move(*opened));
   p.started_once = true;
   p.is_stopped.store(false, std::memory_order_release);
   p.device->on_disconnect([&p](const std::error_code &) {
     if (!p.stopping.load(std::memory_order_acquire)) p.fail(PacketUsbFault::disconnected);
   });
   auto result = p.device->start_reads_borrowed([&p] { return p.acquire(); },
-      [&p](const std::error_code &e, UsbBorrowedBuffer b, size_t n) { p.received(e, b, n); });
+      [&p](const std::error_code &e, ::astrial::usb::BorrowedBuffer b, size_t n) { p.received(e, b, n); });
   if (!result) { stop(); return WL_ERR_IO; }
   return WL_OK;
 }
@@ -244,7 +244,7 @@ wl_packet_submit_t PacketUsbAdapter::submit(void *user, const uint8_t *data,
     auto result = p.device->async_write_borrowed({data, length},
         [&p, sequence = token.sequence](const std::error_code &e, size_t n) {
           p.written(sequence, e, n);
-        }, UsbWriteOptions{.append_zero_length_packet = true});
+        }, ::astrial::usb::WriteOptions{.append_zero_length_packet = true});
     if (result) return WL_PACKET_STARTED;
   } catch (const std::exception &) {
     p.fail(PacketUsbFault::transfer);
@@ -298,8 +298,8 @@ PacketUsbStats PacketUsbAdapter::stats() const {
   return {p.rx_bytes.load(), p.tx_bytes.load(), p.rx_units.load(), p.tx_units.load(),
           p.errors.load(), p.stale.load()};
 }
-UsbBulkEndpointInfo PacketUsbAdapter::endpoint_info() const {
-  return impl_->device ? impl_->device->endpoint_info() : UsbBulkEndpointInfo{};
+::astrial::usb::EndpointInfo PacketUsbAdapter::endpoint_info() const {
+  return impl_->device ? impl_->device->endpoint_info() : ::astrial::usb::EndpointInfo{};
 }
 bool PacketUsbAdapter::wait_for_activity(std::chrono::nanoseconds timeout) {
   return impl_->wait_impl(timeout, false);

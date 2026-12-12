@@ -3,7 +3,9 @@
 #include "wirelink/node.h"
 #include <cassert>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <source_location>
 #include <thread>
 
 struct Peer {
@@ -95,11 +97,17 @@ static void send_tag(Peer &from, uint8_t tag) {
   assert(wl_packet_tx_take(&from.node.port, &token) & WL_PACKET_DRAINED);
 }
 
-static void receive_tag(Peer &to, uint8_t tag) {
+static void receive_tag(Peer &to, uint8_t tag,
+                        std::source_location caller = std::source_location::current()) {
   auto *port = &to.node.port;
   service_until(to, [&] { return wl_packet_rx_ready(port); });
   wl_packet_borrow_t borrow{};
   assert(wl_packet_rx_borrow(port, &borrow) == WL_OK);
+  if (borrow.length != 5 || borrow.data[4] != tag) {
+    std::fprintf(stderr, "%s:%u: received length=%zu tag=%d (-1 if absent), expected tag=%u\n",
+                 caller.file_name(), static_cast<unsigned>(caller.line()), borrow.length,
+                 borrow.length >= 5 ? borrow.data[4] : -1, static_cast<unsigned>(tag));
+  }
   assert(borrow.length == 5 && borrow.data[4] == tag);
   assert(wl_packet_rx_release(port, &borrow) == WL_OK);
 }
@@ -158,16 +166,20 @@ static void late_start_and_restart(wl_udp_config_t config) {
 }
 
 static void peer_selection(wl_udp_config_t config) {
+  using namespace std::chrono_literals;
   Peer a(config), b(config), c(config);
   a.connect(b);
   c.connect(b);
   send_tag(c, 1);
   service_until(b, [&] { return b.stats().rejected == 1; }); // No peer, learning off.
   send_tag(a, 2);
+  assert(b.wait_for_activity(100ms) == WL_OK);
   b.connect(a);
   receive_tag(b, 2); // From the new peer, but queued before connect.
 
+  (void)b.wait_for_activity(0ms); // Consume the peer-change notification before waiting for tag 3.
   send_tag(a, 3);
+  assert(b.wait_for_activity(100ms) == WL_OK);
   b.connect(c);
   assert(b.service() == WL_OK && !wl_packet_rx_ready(&b.node.port));
 #if defined(__linux__)
@@ -187,6 +199,7 @@ static void peer_selection(wl_udp_config_t config) {
   a.connect(learner);
   c.connect(learner);
   send_tag(a, 5);
+  assert(learner.wait_for_activity(100ms) == WL_OK);
   send_tag(c, 6);
   receive_tag(learner, 5);
   assert(learner.service() == WL_OK && !wl_packet_rx_ready(&learner.node.port));

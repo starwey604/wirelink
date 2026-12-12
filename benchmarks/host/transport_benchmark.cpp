@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: ISC */
-#include <astrial/Usb.hpp>
+#include <astrial/usb.hpp>
 #include "packet_tool_io.hpp"
 #include "control.h"
 #include <array>
@@ -242,17 +242,17 @@ class RawBulkRunner
 public:
     explicit RawBulkRunner(const Options& options)
     {
-        UsbBulkConfig config;
+        ::astrial::usb::BulkConfig config;
         config.device.vendor_id = options.vendor_id;
         config.device.product_id = options.product_id;
         config.read_queue_depth = 1;
         config.auto_reconnect = false;
-        auto opened = UsbBulkDevice::open(config);
+        auto opened = ::astrial::usb::BulkDevice::open(config);
         if (!opened) throw std::system_error(opened.error());
-        m_device = std::make_unique<UsbBulkDevice>(std::move(opened.value()));
+        m_device = std::make_unique<::astrial::usb::BulkDevice>(std::move(opened.value()));
         auto started = m_device->start_reads_borrowed(
-            [this] { return UsbBorrowedBuffer{{m_rx_buffer.data(), m_rx_buffer.size()}, 1}; },
-            [this](const std::error_code& error, UsbBorrowedBuffer, std::size_t length)
+            [this] { return ::astrial::usb::BorrowedBuffer{{m_rx_buffer.data(), m_rx_buffer.size()}, 1}; },
+            [this](const std::error_code& error, ::astrial::usb::BorrowedBuffer, std::size_t length)
             {
                 std::lock_guard lock(m_mutex);
                 if (error) m_error = error;
@@ -302,7 +302,7 @@ public:
     }
 
 private:
-    std::unique_ptr<UsbBulkDevice> m_device;
+    std::unique_ptr<::astrial::usb::BulkDevice> m_device;
     std::array<uint8_t, 4096> m_rx_buffer{};
     std::vector<uint8_t> m_tx_buffer;
     std::mutex m_mutex;

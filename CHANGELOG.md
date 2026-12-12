@@ -35,7 +35,12 @@
 
 - The host UDP adapter now builds and links as C11 against system sockets.
   C-only projects can load `Wirelink::udp` without C++, Threads or standalone
-  Asio. The public `<wirelink/udp.h>` API and ABI are unchanged.
+  Asio. After a peer change, the adapter checks each datagram's source so a
+  late packet from the previous peer cannot be delivered as the new peer's.
+  The public `<wirelink/udp.h>` API and ABI are unchanged.
+
+- Build the host serial and USB bulk adapters against Astrial 0.1.0
+  (CMake 3.22 or newer). Serial-only builds no longer probe or link libusb.
 
 - Add the FRDM-MCXN947 USB-to-FDCAN debugger sample. Configure
   FlexCAN, send batches and stream timestamped capture over vendor bulk or
