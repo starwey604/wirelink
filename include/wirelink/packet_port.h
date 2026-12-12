@@ -116,6 +116,9 @@ WL_HOT_ATTR wl_err_t wl_packet_rx_commit(wl_packet_port_t *, const wl_packet_cla
 wl_err_t wl_packet_rx_abort(wl_packet_port_t *, const wl_packet_claim_t *);
 WL_HOT_ATTR wl_err_t wl_packet_rx_borrow(wl_packet_port_t *, wl_packet_borrow_t *);
 WL_HOT_ATTR wl_err_t wl_packet_rx_release(wl_packet_port_t *, const wl_packet_borrow_t *);
+/* Owner only, after releasing any borrow. Discards the committed snapshot,
+ * not a producer claim or a packet committed after the snapshot. */
+wl_err_t wl_packet_rx_purge(wl_packet_port_t *);
 WL_HOT_ATTR int wl_packet_rx_ready(const wl_packet_port_t *);
 /* Producer/owner hint only: the next claim is still authoritative. */
 WL_HOT_ATTR int wl_packet_rx_available(const wl_packet_port_t *);

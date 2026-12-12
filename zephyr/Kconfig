@@ -78,6 +78,15 @@ config WIRELINK_ZEPHYR_USB_CDC_DEVICE
 	select SERIAL
 	select USBD_CDC_ACM_CLASS
 	select WIRELINK_ZEPHYR_USB_CDC
+config WIRELINK_ZEPHYR_USB_CTRL
+	bool "Wirelink vendor control transfers over EP0"
+	default y if DT_HAS_WIRELINK_USB_CTRL_ENABLED
+	select USB_DEVICE_STACK_NEXT
+config WIRELINK_ZEPHYR_USB_CTRL_DEVICE
+	bool "Standalone Wirelink USB control device"
+	depends on WIRELINK_ZEPHYR_USB_CTRL && DT_HAS_WIRELINK_USB_CTRL_ENABLED
+	depends on !$(dt_compat_any_has_prop,$(DT_COMPAT_WIRELINK_USB_CTRL),composite-device,True)
+	default y
 config WIRELINK_ZEPHYR_USB_BULK
 	bool "Native/NONE USB vendor bulk packet adapter"
 	default y if DT_HAS_WIRELINK_USB_BULK_ENABLED

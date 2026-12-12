@@ -13,12 +13,13 @@ add_executable(reader main.cpp)
 wirelink_target_schema(reader device.wl NODE reader TRANSPORT serial)
 ```
 
-UDP and SPI work in C-only projects. Declare both C and CXX for serial or USB. For an installed serial or USB adapter, provide its backend before `find_package`: Wirelink maps `astrial` to `WirelinkBackend::serial` and `astrial_usb` to `WirelinkBackend::usb`, or accepts those backend aliases directly.
+UDP, SPI and USB EP0 control work in C-only projects. Enable `WIRELINK_BUILD_USB_CTRL_ADAPTER` with libusb-1.0 for EP0. Declare both C and CXX for serial or USB Bulk. For an installed serial or USB Bulk adapter, provide its backend before `find_package`: Wirelink maps `astrial` to `WirelinkBackend::serial` and `astrial_usb` to `WirelinkBackend::usb`, or accepts those backend aliases directly.
 
 | `TRANSPORT` | Host target | Generation default |
 | --- | --- | --- |
 | `udp` | `Wirelink::udp` | Schema settings |
 | `serial` | `Wirelink::serial` | `FRAMING cobs_crc16` |
+| `usb_ctrl` | `Wirelink::usb_ctrl` | `FRAMING native`, `MAX_PAYLOAD 252` (256-byte frames) |
 | `usb_bulk` | `Wirelink::usb` | `RX_UNIT_ALIGN 512` |
 | `loopback` | `Wirelink::packet_loopback` (core) | Schema settings |
 

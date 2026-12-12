@@ -15,6 +15,7 @@ Wirelink 的核心运行库 `src/` 只关心字节边界和状态机，不绑定
 | :--- | :--- | :--- | :--- | :--- |
 | **UART / RS-485** | [`wirelink,uart`](/wirelink/zh-cn/adapters/uart/)（自动选 DMA 或 IRQ） | `TRANSPORT serial`（`Wirelink::serial`） | 自动推断 `cobs_crc16` | 板间串口、隔离 485、调试串口 |
 | **USB CDC-ACM** | `wirelink,usb-cdc`（独立或复合 USB 设备） | 虚拟串口 | `cobs_crc16` | 在主机打开串口，通过 DTR 感知断线 |
+| **USB EP0 控制** | `wirelink,usb-ctrl`（独立或复合设备，无额外端点） | `TRANSPORT usb_ctrl`（`Wirelink::usb_ctrl`） | `native`，默认整帧 256 字节 | 设备配置、低频 RPC |
 | **USB Vendor Bulk** | [`wirelink,usb-bulk`](/wirelink/zh-cn/adapters/usb-bulk/)（原生 USBD Bulk 类） | `TRANSPORT usb_bulk`（`Wirelink::usb`） | `native` + 512 字节 RX 对齐 | 高吞吐传感器回传、高速上位机控制 |
 | **UDP/IPv4** | [`wirelink,udp`](/wirelink/zh-cn/adapters/udp/)（原生 Zephyr Socket） | `TRANSPORT udp`（`Wirelink::udp`） | `native` | 以太网/Wi-Fi 控制器、本地双进程联调 |
 | **CAN / CAN FD** | `wirelink,can`（控制器 phandle：`can`） | — | `native`，每包一帧 | 标准 ID 点对点，扩展 ID 多节点互联 |

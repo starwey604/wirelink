@@ -73,7 +73,9 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
   </TabItem>
 </Tabs>
 
-主机传输 `udp`、`serial`、`usb_bulk`、`loopback` 分别链接 `Wirelink::udp`、`Wirelink::serial`、`Wirelink::usb` 和核心自带的 `Wirelink::packet_loopback`。省略 `TRANSPORT` 时只链接生成库。使用已安装的串口或 USB 组件前，先提供后端目标 `astrial` 或 `astrial_usb`；也可以直接提供对应的 `WirelinkBackend::serial` 或 `WirelinkBackend::usb`。
+主机传输 `udp`、`serial`、`usb_bulk`、`loopback` 分别链接 `Wirelink::udp`、`Wirelink::serial`、`Wirelink::usb` 和核心自带的 `Wirelink::packet_loopback`。省略 `TRANSPORT` 时只链接生成库。使用已安装的串口或 USB Bulk 组件前，先提供后端目标 `astrial` 或 `astrial_usb`；也可以直接提供对应的 `WirelinkBackend::serial` 或 `WirelinkBackend::usb`。
+
+`TRANSPORT usb_ctrl` 链接 `Wirelink::usb_ctrl`（C11 + libusb-1.0），使用 `native` 和默认 `MAX_PAYLOAD 252`，不需要 Bulk 对齐。构建时开启 `WIRELINK_BUILD_USB_CTRL_ADAPTER`。
 
 `TRANSPORT serial` 默认使用 `FRAMING cobs_crc16`；`TRANSPORT usb_bulk` 默认使用 `RX_UNIT_ALIGN 512`（每个 RX 槽的字节数取整到 512 的倍数）。显式设置优先。可以用 `SCHEMA path` 代替位置参数，用 `PREVIOUS old.wl` 校验兼容性，也可以传入 `RX_SLOTS`、`OUTPUT_DIR` 或 `WLC_EXECUTABLE`。
 

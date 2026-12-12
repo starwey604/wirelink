@@ -16,3 +16,7 @@ target_include_directories(testbinary PRIVATE ${WIRELINK_ROOT}/adapters/zephyr/u
 target_include_directories(testbinary PRIVATE ${WIRELINK_ROOT}/adapters/zephyr/uart_poll/include)
 target_include_directories(testbinary PRIVATE ${WIRELINK_ROOT}/adapters/zephyr/udp/include)
 target_include_directories(testbinary PRIVATE ${WIRELINK_ROOT}/runtime/zephyr/include)
+target_sources(testbinary PRIVATE
+  ${WIRELINK_ROOT}/adapters/zephyr/usb_ctrl/src/protocol.c
+  ${WIRELINK_ROOT}/tests/core/packet_usb_ctrl.c)
+target_include_directories(testbinary PRIVATE ${WIRELINK_ROOT}/adapters/zephyr/usb_ctrl/src)

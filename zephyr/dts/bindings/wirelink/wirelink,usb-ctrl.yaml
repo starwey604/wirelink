@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+description: Wirelink native vendor EP0 USB control transport (one active binding)
+compatible: "wirelink,usb-ctrl"
+include: base.yaml
+
+properties:
+  udc:
+    type: phandle
+    description: Standalone device controller; defaults to zephyr_udc0.
+  vid:
+    type: int
+    default: 0x2fe3
+    min: 0
+    max: 65535
+  pid:
+    type: int
+    default: 0x574c
+    min: 0
+    max: 65535
+  manufacturer:
+    type: string
+    default: "Wirelink"
+  product:
+    type: string
+    default: "Wirelink USB Control"
+  max-power:
+    type: int
+    default: 100
+    min: 0
+    max: 250
+    description: Maximum bus power in 2 mA units.
+  composite-device:
+    type: boolean
+    description: Application owns the USB device and registers the Wirelink class.
+  no-auto-enable:
+    type: boolean
+    description: Leave standalone device enablement to the application.
+  max-frame-size:
+    type: int
+    min: 16
+    max: 512
+    default: 256
+    description: Maximum complete native frame in bytes, including the four-byte header.

@@ -4,6 +4,10 @@
   "builtin-baseline": "9e593bb18ea69cc5095e012465dcd675a822ed0d",
   "dependencies": [],
   "features": {
+    "usb-ctrl": {
+      "description": "Build the USB EP0 vendor control adapter",
+      "dependencies": ["libusb"]
+    },
     "astrial-usb": {
       "description": "Build the Astrial-backed native USB bulk adapter",
       "dependencies": [

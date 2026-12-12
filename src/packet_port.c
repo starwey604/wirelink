@@ -155,6 +155,16 @@ wl_err_t wl_packet_rx_abort(wl_packet_port_t *port,
   return WL_OK;
 }
 
+wl_err_t wl_packet_rx_purge(wl_packet_port_t *port) {
+  if (!port) return WL_ERR_INVALID_ARG;
+  if (port->borrowed) return WL_ERR_BUSY;
+  uint32_t read = atomic_load_explicit(&port->read_cursor, memory_order_relaxed);
+  uint32_t write = atomic_load_explicit(&port->write_cursor, memory_order_acquire);
+  atomic_store_explicit(&port->read_cursor, write, memory_order_release);
+  if ((uint32_t)(write - read) >= port->config.rx_slots) wl_packet_activity(port);
+  return WL_OK;
+}
+
 WL_HOT_ATTR int wl_packet_rx_ready(const wl_packet_port_t *port) {
   uint32_t read = atomic_load_explicit(&port->read_cursor, memory_order_relaxed);
   return read != atomic_load_explicit(&port->write_cursor, memory_order_acquire);

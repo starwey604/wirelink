@@ -119,6 +119,46 @@ UART 等流式链路使用节点内的 `wl_packet_stream_t`，可按需增加 `w
 
 `NET_EVENT_IF_DOWN` 会唤醒 owner：绑定具体 IP 时仅响应所属接口，通配地址响应所有接口。启用 `CONFIG_NET_MGMT_EVENT` 时，活动会话无须等租约超时，下一步即以 `WL_SESSION_CLOSE_LINK_LOST` 结束。服务端释放学到的对端并清空旧 RX 包。owner 可在绑定后调用 `wl_zephyr_udp_set_peer(&adapter, &peer)` 固定目的 IPv4 地址和端口；固定对端会保留。
 
+### USB EP0：在复合设备上增加控制通道
+
+当其他功能已经用完端点时，选用 [`usb_ctrl` v1](wire-format.md#五usb-ep0-厂商控制传输-v1usb_ctrl)。
+它复用 EP0，适合配置和低频 RPC。主机需安装 libusb-1.0，构建时启用
+`WIRELINK_BUILD_USB_CTRL_ADAPTER=ON`，C11 工程即可使用：
+
+```cmake
+find_package(Wirelink 1 CONFIG REQUIRED COMPONENTS usb_ctrl)
+wirelink_target_schema(controller device.wl NODE controller TRANSPORT usb_ctrl)
+```
+
+这会链接 `Wirelink::usb_ctrl`，选择 `native` 和默认 `MAX_PAYLOAD 252`，不按 Bulk 的 512 字节对齐。
+主机用 `wl_usb_ctrl_config_t cfg = {.interface_number = -1};` 自动发现。
+`vid`、`pid` 为零时不限；多台设备可用 `serial_number` 筛选，多个接口可指定接口号。
+`wl_usb_ctrl_open(&adapter, &cfg)` 只认当前配置中唯一的 FF/57/43 零端点接口，
+只申请该接口，不解绑内核驱动、不改配置。它验证版本及两个方向的 MTU，再发接口 RESET。
+把 `wl_usb_ctrl_transport(adapter)` 传给节点绑定函数，节点关闭且静默后调用 `wl_usb_ctrl_close(adapter)`。
+注入 `io` 时适配器复制回调表；调用方须保持 `user` 有效直到最后一次同步 I/O 返回并调用可选的 `close`。
+
+主机 owner 依据 `wl_node_readiness` 调度 `wl_node_step`。写后立即尝试读取，每轮最多读四帧，
+RX 满时停止读取。空读间隔从 1、2、4、8 毫秒递增至 `idle_poll_ms`（默认 16 毫秒）。
+`transfer_timeout_ms` 默认 100 毫秒。断开后关闭节点并重新打开适配器。
+启用 C++ 绑定后可用 `Wirelink::cpp_usb_ctrl` 和 `wirelink::connect_usb_ctrl`；
+`wlc sdk --transport usb_ctrl` 生成的 Python 客户端使用 `UsbCtrl()`。
+
+Zephyr 在设备树中声明 `compatible = "wirelink,usb-ctrl"`，由
+`WL_ZEPHYR_TRANSPORT_DT_DEFINE` 和 `wl_zephyr_transport_dt` 绑定一个节点。
+`max-frame-size` 为 16..512，默认 256；两端生成的最大帧都须适配设备，修改时同步设置
+`MAX_PAYLOAD` 为整帧上限减四。独立设备可设置 `udc`、`vid`、`pid`、
+`manufacturer`、`product`、`max-power`（单位 2 mA），设 `no-auto-enable;` 时由应用调用
+`wl_zephyr_usb_ctrl_device_enable()` 和 `wl_zephyr_usb_ctrl_device_disable()`。
+复合设备设 `composite-device;`，由应用向自己的 USBD 配置注册
+`WL_ZEPHYR_USB_CTRL_CLASS_NAME`（`wirelink_ctrl_0`）；适配器不启停全局 USB。
+
+带数据的 OUT 在 SETUP 只校验，不占槽；DATA 校验实际长度后只入队一次。零长度 RESET 仅有 SETUP。
+发送端保留帧指针及令牌，直到 READ 将数据复制到 USBD 的 `net_buf` 才发布 DRAINED；
+分配失败保留租约。空读返回有效的空缓冲。短于请求且恰为最大包长整数倍的帧，由 USBD 补一个 ZLP。
+禁用、挂起或 RESET 使在途租约报错并唤醒 owner；重新启用或恢复后仍需 owner 完成清理。
+会话节点在处理断链时先释放等待回复槽的请求，再丢弃 RX 队列快照，即使尚在等待 OPEN 也一样。
+
 ### Zephyr USB CDC-ACM：把 DTR 与会话生命周期相连
 
 在 USB 控制器下声明专用的 `zephyr,cdc-acm-uart` 子节点，用 `wirelink,usb-cdc` 的 `uart` 指向它。使用 `WL_ZEPHYR_TRANSPORT_DT_DEFINE` 和普通节点绑定即可启动独立 USBD 设备；CMake 自动选用 `cobs_crc16`。整帧写入 CDC FIFO 即可释放发送缓冲，不需要 `irq_tx_complete`，也不代表主机已收到。设置 `require-dtr;` 后，DTR 未拉高时提交立即返回 `WL_PACKET_FAILED`。
@@ -251,4 +291,4 @@ while (example_running()) {
 
 简化 RPC 从下一次 owner step 才开始超时；`_ex` 和 SDK 使用显式时刻，排队时间计入预算。恢复可写、RX 到达、关闭或未挂表调用都应能唤醒 owner，不应依赖固定周期轮询。
 
-现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB CDC-ACM、USB Bulk、UDP）、[Linux SPI](../adapters/linux_spi/)、[主机 UDP](../adapters/udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。
+现成适配器： [Zephyr](../adapters/zephyr/)（SPI、CAN / CAN FD、UART DMA / IRQ、USB CDC-ACM、USB Bulk、USB EP0、UDP）、[主机 USB EP0](../adapters/usb_ctrl/)、[Linux SPI](../adapters/linux_spi/)、[主机 UDP](../adapters/udp/)、[Astrial 串口](../adapters/astrial/)、[Astrial USB](../adapters/astrial_usb/)。

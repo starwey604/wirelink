@@ -20,7 +20,7 @@ wlc sdk arm_control.wl --node controller --out-dir ./arm_sdk
 
 ## Python 客户端：同步 `Client` 与异步 `AsyncClient`
 
-默认生成 UDP 客户端。生成时指定 `--transport serial` 或 `--transport usb_bulk`，Python 包就会导出对应的 `Serial` 或 `UsbBulk` 连接配置，分别使用 COBS/CRC16 或原生帧。多个客户端节点时用 `--node` 选择；若没有显式客户端节点，可从顶层 RPC 合成客户端。
+默认生成 UDP 客户端。使用 EP0 厂商控制传输时指定 `--transport usb_ctrl`，由 `UsbCtrl()` 自动发现，或用 `UsbCtrl(serial_number="...")` 选择设备。生成时指定 `--transport serial` 或 `--transport usb_bulk`，Python 包就会导出对应的 `Serial` 或 `UsbBulk` 连接配置，分别使用 COBS/CRC16 或原生帧。多个客户端节点时用 `--node` 选择；若没有显式客户端节点，可从顶层 RPC 合成客户端。
 
 例如，节点声明 `recv Telemetry;` 时，同步客户端可以调用 `client.recv_telemetry(timeout=1.0)`；异步客户端可用 `async for message in client.iter_telemetry()` 读到连接关闭。每条接收路由各保留最近 64 条消息；缓冲已满时替换最早的消息，用 `recv_telemetry_dropped()` 查看丢失数。关闭后仍可读完已缓冲的消息。声明 `send Telemetry;` 则生成 `send_telemetry` 与接受消息对象的 `send_telemetry_message`。
 

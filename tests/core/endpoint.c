@@ -840,6 +840,17 @@ static void test_server_control_priority(void) {
   CHECK(wl_endpoint_step(&f.endpoint, 10, 16) == WL_OK);
   CHECK(s.peer_session == 6 && f.submitted == 4 && f.leased[2] == WL_WIRE_SESSION_ACK);
   CHECK(send_msg(&f.endpoint, 102, 43) == WL_OK);
+  for (unsigned i = 0; i < 2; ++i) {
+    /* First lose an active peer, then reset an already idle listener. */
+    control(&f, WL_WIRE_SESSION_OPEN, 7, 10, 0);
+    wl_endpoint_link_lost(&f.endpoint);
+    CHECK(wl_endpoint_step(&f.endpoint, 11, 16) == WL_OK);
+    CHECK(wl_endpoint_step(&f.endpoint, 12, 16) == WL_OK);
+    CHECK(!wl_packet_rx_ready(&f.port) && s.state == WL_SESSION_IDLE && !s.peer_session);
+    CHECK(f.submitted == 4);
+  }
+  control(&f, WL_WIRE_SESSION_OPEN, 8, 10, 0);
+  CHECK(wl_endpoint_step(&f.endpoint, 13, 16) == WL_OK && s.peer_session == 8);
 }
 
 static void test_session_terminals(void) {

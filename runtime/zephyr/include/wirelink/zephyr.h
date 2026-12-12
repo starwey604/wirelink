@@ -75,6 +75,15 @@
     .auto_enable = !DT_PROP(id, no_auto_enable) && !DT_PROP(id, composite_device)}}
 #endif
 
+#ifdef CONFIG_WIRELINK_ZEPHYR_USB_CTRL
+#include <wirelink/zephyr/usb_ctrl.h>
+#define WL_ZEPHYR_USB_CTRL_DT_DEFINE(name, id) \
+  static struct { WL_ZEPHYR_DT_MEMBERS(wl_zephyr_usb_ctrl); } name = { \
+    .open = wl_zephyr_usb_ctrl_transport, .config = { \
+      .auto_enable = !DT_PROP(id, no_auto_enable) && !DT_PROP(id, composite_device), \
+      .max_frame_size = DT_PROP(id, max_frame_size)}}
+#endif
+
 #ifdef CONFIG_WIRELINK_ZEPHYR_USB_BULK
 #include <wirelink/zephyr/usb_bulk.h>
 #define WL_ZEPHYR_USB_BULK_DT_DEFINE(name, id) \
@@ -165,6 +174,7 @@ static inline wl_transport_t *wl_zephyr_udp_dt_open(wl_zephyr_udp_t *adapter,
         (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_can), (WL_ZEPHYR_CAN_DT_DEFINE), \
           (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_spi), (WL_ZEPHYR_SPI_DT_DEFINE), \
             (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_cdc), (WL_ZEPHYR_USB_CDC_DT_DEFINE), \
-              (WL_ZEPHYR_DT_UNSUPPORTED))))))))))))(name, id)
+              (COND_CODE_1(DT_NODE_HAS_COMPAT(id, wirelink_usb_ctrl), (WL_ZEPHYR_USB_CTRL_DT_DEFINE), \
+                (WL_ZEPHYR_DT_UNSUPPORTED))))))))))))))(name, id)
 
 #endif /* WIRELINK_ZEPHYR_H_ */

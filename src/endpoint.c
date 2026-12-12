@@ -173,6 +173,10 @@ WL_NOINLINE static void session_tick(wl_endpoint_t *ep, uint32_t now) {
     s->link_lost_pending = 0;
     if (s->state == WL_SESSION_ACTIVE || s->state == WL_SESSION_CLOSING)
       end_session(ep, WL_SESSION_CLOSE_LINK_LOST);
+    /* The owner has released any retained request. Even an idle listener
+     * may have an OPEN queued by the previous attachment. */
+    s->open_pending = 0;
+    (void)wl_packet_rx_purge(ep->port);
   }
   if (s->state == WL_SESSION_ACTIVE && s->timers_armed && expired(now, s->lease_deadline)) {
     end_session(ep, WL_SESSION_CLOSE_TIMEOUT);

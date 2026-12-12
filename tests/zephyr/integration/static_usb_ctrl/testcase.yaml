@@ -1,0 +1,9 @@
+common:
+  tags: [wirelink, usb, kernel, integration]
+  harness: ztest
+  platform_allow: [native_sim]
+  integration_platforms: [native_sim]
+tests:
+  wirelink.usb_ctrl: {}
+  wirelink.usb_ctrl.composite:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=composite.overlay

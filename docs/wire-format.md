@@ -171,3 +171,39 @@ len (uint16 LE) || Canonical Frame (len bytes) || CRC16 (uint16 BE)
 
 - **字节流**：帧间无填充。CRC 错误返回 `WL_ERR_CRC`，接着处理下一帧；非法的非零长度会跳过其声明的帧体和两字节 CRC。长度为零是坏帧，仅消耗两字节前缀。长度前缀损坏时仍需依靠外部边界重新同步。
 - **SPI 片选 / DMA 块或数据报**：每块最多一帧。驱动用 `wl_packet_length16_crc16_decode(data, length, &canonical)` 原地移除前缀，只交付前 `canonical` 字节；CRC 后的填充不参与校验。零长度前缀表示空闲槽，返回 `WL_ERR_NO_DATA`；截断或校验失败时不交付数据。
+
+## 五、USB EP0 厂商控制传输 v1（`usb_ctrl`）
+
+接口描述符为 `bInterfaceClass = 0xFF`、`bInterfaceSubClass = 0x57`、
+`bInterfaceProtocol = 0x43`（'C'）、`bAlternateSetting = 0`、`bNumEndpoints = 0`。
+复用 EP0，不新增端点或 PMA。每次传输至多一帧，格式为
+`0x57 | kind | route_id_le16 | payload`，不拼帧、不分片，也不加流式连接器。
+默认整帧 256 字节，即 252 字节 Payload，普通 RPC 请求或成功响应的消息体最多 244 字节。
+
+所有请求的 `wIndex` 低字节是实际的 `bInterfaceNumber`，高字节为零。
+`bmRequestType` 为 OUT `0x41` 或 IN `0xC1`（厂商、接口接收者）。
+
+| bRequest | 方向 | wValue | wLength | 结果 |
+| --- | --- | --- | --- | --- |
+| `0x50 GET_INFO` | IN | 0 | 12 | 返回下表的状态 |
+| `0x51 WRITE_FRAME` | OUT | `write_seq` | 4..max_out | 设备 RX 成功入队一帧才递增序号 |
+| `0x52 READ_FRAME` | IN | 0 | max_in | 返回一整帧；空闲返回 0 字节 ZLP，不 STALL |
+| `0x53 RESET` | OUT | 0 | 0 | 只重置当前 Wirelink 接口的传输状态 |
+
+`GET_INFO` 按字节序列化，不直接传输 C 结构体：
+
+| 字节偏移 | 值 |
+| --- | --- |
+| 0..3 | ASCII `WLCT` |
+| 4 | 协议版本 1 |
+| 5 | bit 0 就绪，bit 1 设备 RX 暂不可写；其余位保留为零 |
+| 6..7 | `max_out`，主机到设备的整帧上限，LE16 |
+| 8..9 | `max_in`，设备到主机的整帧上限，LE16 |
+| 10..11 | `next_write_seq`，下一次写入序号，LE16 |
+
+请求码、方向、接收者、接口、长度、序号或帧头无效，以及 RX 已满时，对相应请求返回 STALL，不改变序号。
+写入序号按 65536 取模。若写入超时或 STALL，主机先用 `GET_INFO` 核对：序号已加一表示已接收；
+序号不变则待可写后重试同一帧；其他值表示失步，结束连接。读操作没有重放机制。
+
+`RESET` 将序号清零，在途发送只报错一次，锁存断链并唤醒 owner。清除旧 RX 之前暂停接收新帧。
+不重置整台 USB 设备，也不影响复合设备的 `gs_usb` 接口 0。
