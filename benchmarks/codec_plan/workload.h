@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef CODEC_PLAN_WORKLOAD_H
 #define CODEC_PLAN_WORKLOAD_H
 #include "plan.h"

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/codec.h"
 
 #include <stdio.h>

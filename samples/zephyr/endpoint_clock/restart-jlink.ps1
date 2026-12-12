@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # Restart one Windows J-Link device binding; this does not power-cycle USB.
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "bridge.h"
 #include <errno.h>
 #include <string.h>

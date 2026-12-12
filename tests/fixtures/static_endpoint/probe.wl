@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 version 1;
 enum BusMode @id(43) { BUS_IDLE = 0; BUS_ACTIVE = 1; }
 message CanFrame @id(44) {

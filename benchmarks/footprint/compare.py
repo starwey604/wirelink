@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Compare two Wirelink footprint reports.
 
 Both inputs must come from ``footprint.py`` with the same schema, mode and

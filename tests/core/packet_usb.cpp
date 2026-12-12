@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 /* Actual adapter and C port, controlled Astrial completion boundary. The
  * libusb/USB driver implementation is unchanged and is qualified separately. */
 #include "wirelink/astrial/packet_usb.hpp"
@@ -251,8 +251,8 @@ int main() {
   // Verify owner-driven poll_events dispatch via ops->wait and wake-callback threaded mode.
   {
     expected_run_event_thread = false;
-    PacketUsbConfig config;
-    PacketUsbAdapter adapter(config);
+    PacketUsbConfig owner_config;
+    PacketUsbAdapter adapter(owner_config);
     wl_node_layout_t layout{};
     layout.rx_meta = rx_meta;
     layout.instance = 4;
@@ -283,10 +283,10 @@ int main() {
   {
     unsigned wakes = 0;
     expected_run_event_thread = true;
-    PacketUsbConfig config;
-    config.wake = [](void *u) { ++*static_cast<unsigned *>(u); };
-    config.wake_user = &wakes;
-    PacketUsbAdapter adapter(config);
+    PacketUsbConfig wake_config;
+    wake_config.wake = [](void *u) { ++*static_cast<unsigned *>(u); };
+    wake_config.wake_user = &wakes;
+    PacketUsbAdapter adapter(wake_config);
     wl_node_layout_t layout{};
     layout.rx_meta = rx_meta;
     layout.instance = 5;

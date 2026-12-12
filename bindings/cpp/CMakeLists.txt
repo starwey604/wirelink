@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_library(wirelink_cpp INTERFACE)
 add_library(Wirelink::cpp ALIAS wirelink_cpp)
 set_target_properties(wirelink_cpp PROPERTIES EXPORT_NAME cpp)

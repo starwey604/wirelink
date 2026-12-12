@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef DEVICE_TEST_SERVICE_H
 #define DEVICE_TEST_SERVICE_H
 #include "peer.h"

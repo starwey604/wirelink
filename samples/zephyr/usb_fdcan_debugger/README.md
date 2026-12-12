@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: ISC -->
 # USB-to-FDCAN debugger
 
 Use the FRDM-MCXN947 as a USB probe for Classic CAN and CAN FD. Start with

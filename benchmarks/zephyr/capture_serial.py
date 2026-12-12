@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Capture the ESP32-S3 benchmark console to a log file.
 
 The firmware benchmarks print to the DevKitC USB Serial/JTAG console. Start

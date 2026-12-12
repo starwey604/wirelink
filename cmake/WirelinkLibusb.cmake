@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # Also works with toolchains (including vcpkg) without pkg-config.
 if(NOT TARGET WirelinkBackend::libusb)
   find_path(WIRELINK_LIBUSB_INCLUDE_DIR libusb.h PATH_SUFFIXES libusb-1.0)

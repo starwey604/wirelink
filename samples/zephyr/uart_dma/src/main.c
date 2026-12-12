@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <zephyr/sys/printk.h>
 #include <wirelink/zephyr.h>
 #include "wirelink/platform.h"

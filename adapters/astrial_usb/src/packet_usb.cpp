@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/astrial/packet_usb.hpp"
 #include "wirelink/detail/coalescing_event.hpp"
 #include "wirelink/endpoint.h"

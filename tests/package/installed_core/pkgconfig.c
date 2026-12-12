@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/wirelink.h"
 #include <string.h>
 static wl_endpoint_t endpoint;

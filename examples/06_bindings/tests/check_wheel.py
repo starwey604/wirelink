@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Install the wheel offline in a clean venv and communicate with a C service."""
 import argparse
 import os

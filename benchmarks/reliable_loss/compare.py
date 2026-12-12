@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Compare two reliable-loss reports.
 
 The benchmark is deterministic for a fixed seed and configuration, so a change

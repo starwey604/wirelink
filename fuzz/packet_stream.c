@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/packet_stream.h"
 #include "wirelink/wire.h"
 #include <stdlib.h>

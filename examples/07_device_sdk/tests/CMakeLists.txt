@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_library(device_test_service STATIC service.c generated/peer.c)
 set_target_properties(device_test_service PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_include_directories(device_test_service PUBLIC . generated ../generated ../src)

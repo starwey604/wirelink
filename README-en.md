@@ -51,4 +51,4 @@ See the [footprint methodology](benchmarks/footprint/README.md) for the storage 
 
 On Cortex-M4 the static `lease_server` in [session.wl](tests/fixtures/static_endpoint/session.wl) uses **452 B** with no outgoing call records. For serialized requests, `tx_reply_slots = 1;` (default 3) reduces this to **400 B**. The next request waits until the previous reply drains. Override with `--tx-reply-slots 1` or CMake `TX_REPLY_SLOTS 1`.
 
-[Apache-2.0 License](LICENSE)
+[ISC License](LICENSE)

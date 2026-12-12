@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 message Sample @id(255) {
   float32 sequence @id(1);
   float32 reading @id(2);

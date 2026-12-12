@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Shared benchmark comparison helpers; see benchmarks/SPEC.md.
 
 Every benchmarks/*/compare.py exposes the same surface through

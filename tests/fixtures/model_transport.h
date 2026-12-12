@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TEST_MODEL_TRANSPORT_H
 #define WIRELINK_TEST_MODEL_TRANSPORT_H
 #include <wirelink/transport.h>

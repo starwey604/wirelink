@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "session_echo.h"
 #include <string.h>
 #include <zephyr/drivers/uart.h>

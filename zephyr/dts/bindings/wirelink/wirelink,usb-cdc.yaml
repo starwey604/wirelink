@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink USB CDC-ACM serial transport
 compatible: "wirelink,usb-cdc"
 include: base.yaml

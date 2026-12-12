@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 message Sample @id(10) { uint32 sequence @id(1); }
 message Batch @id(11) {
   repeated fixed32 samples<8> @id(1);

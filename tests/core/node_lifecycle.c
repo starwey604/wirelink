@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "calculator_fixture.h"
 #include <limits.h>
 #include "loopback_owner.h"

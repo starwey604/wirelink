@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Extract and verify [docs:<name>] source fragments against Markdown/MDX docs."""
 from __future__ import annotations
 

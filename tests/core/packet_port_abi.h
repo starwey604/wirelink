@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_TEST_PACKET_PORT_ABI_H
 #define WL_TEST_PACKET_PORT_ABI_H
 #include "wirelink/packet_port.h"

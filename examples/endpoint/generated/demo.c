@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "demo.h"
 #include <stddef.h>
 #include <string.h>
@@ -133,7 +133,7 @@ static wl_codec_status_t event_measure_fields(const event_t *v, size_t *size) {
   if (!v) return WL_CODEC_ERR_INVALID_VALUE;
   uint32_t n = 0U;
   if (v->data.length > 9U) return WL_CODEC_ERR_INVALID_VALUE;
-  n += 1U + wl_codec_vsize(v->data.length) + (uint32_t)v->data.length;
+  n += (uint32_t)(1U + wl_codec_vsize(v->data.length) + (uint32_t)v->data.length);
 #if SIZE_MAX < UINT32_MAX
   if (n > SIZE_MAX) return WL_CODEC_ERR_OVERFLOW;
 #endif

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_NODE_H_
 #define WIRELINK_NODE_H_
 #include "wirelink/clock.h"

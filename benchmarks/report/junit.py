@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Render a comparison as JUnit XML so CI shows regressions as test failures."""
 from . import gate
 from xml.sax.saxutils import escape, quoteattr

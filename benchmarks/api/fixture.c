@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "fixture.h"
 #include "endpoint_api.h"
 #include "loopback_owner.h"

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 set(WIRELINK_FUZZ_SANITIZERS -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
 # Same production implementation, compiled with coverage/sanitizers for fuzzing.
 # No alternate execution semantics or installed library is introduced.

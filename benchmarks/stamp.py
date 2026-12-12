@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Stamp a Google Benchmark report with its workload source hash.
 
 Run it right after every capture, before editing workload sources:

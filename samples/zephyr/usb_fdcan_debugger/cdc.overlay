@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "boards/frdm_mcxn947_mcxn947_cpu0.overlay"
 
 &zephyr_udc0 {

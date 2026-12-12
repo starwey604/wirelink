@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/zephyr/detail/callback_guard.h"
 
 /* IRQ, CDC and DMA can all install a callback on a UART. Check ownership

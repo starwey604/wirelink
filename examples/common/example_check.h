@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_EXAMPLE_CHECK_H
 #define WIRELINK_EXAMPLE_CHECK_H
 #include <stdio.h>

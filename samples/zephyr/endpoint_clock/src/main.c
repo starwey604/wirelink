@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include "calculator_fixture.h"
@@ -59,7 +59,7 @@ static void transaction(int selected, unsigned idle_ms) {
   printk("CLOCK_CHECK rpc mode=%u idle_ms=%u elapsed_ms=%u explicit_now PASS\n", selected, idle_ms, k_uptime_get_32() - began);
 }
 int main(void) {
-  printk("CLOCK_CHECK contract=0.14 native_ms=%u start\n", k_uptime_get_32());
+  printk("CLOCK_CHECK version=1.0.0 native_ms=%u start\n", k_uptime_get_32());
   transaction(0, 75); transaction(0, 150); transaction(1, 75); transaction(2, 75);
   example_pair_init(&pair, &endpoints[0].node, &endpoints[1].node);
   const calculator_handlers_t handlers = {0};

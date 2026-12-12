@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "fixture.h"
 #include <benchmark/benchmark.h>
 static void run(benchmark::State &state, int mode) {

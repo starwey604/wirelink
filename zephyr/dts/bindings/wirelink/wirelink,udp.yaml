@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink IPv4 datagram transport
 compatible: "wirelink,udp"
 include: base.yaml

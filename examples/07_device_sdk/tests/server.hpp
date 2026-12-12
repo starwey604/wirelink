@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #pragma once
 #include "service.h"
 #include <wirelink/udp.h>

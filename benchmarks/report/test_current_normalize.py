@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Current contracts must survive the unified entry point and reject corruption."""
 import copy
 import json

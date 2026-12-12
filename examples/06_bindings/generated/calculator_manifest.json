@@ -21,13 +21,13 @@
   "artifacts": [
     {
       "path": "calculator.c",
-      "size": 16281,
-      "digest": "0x3e40f72170857397"
+      "size": 16274,
+      "digest": "0xa64248bc581b50a3"
     },
     {
       "path": "calculator.h",
-      "size": 3739,
-      "digest": "0xd8ec41c34c049a06"
+      "size": 3853,
+      "digest": "0x3e037011fb195842"
     }
   ],
   "nodes": [

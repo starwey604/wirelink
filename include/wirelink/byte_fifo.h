@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_BYTE_FIFO_H_
 #define WIRELINK_BYTE_FIFO_H_
 #include "wirelink/packet_stream.h"

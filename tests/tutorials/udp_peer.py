@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Desktop counterparts of the Zephyr peer; functional, not a benchmark."""
 import argparse
 

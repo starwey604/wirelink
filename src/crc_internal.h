@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 
 #ifndef SRC_CRC_INTERNAL_H_
 #define SRC_CRC_INTERNAL_H_

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink native vendor EP0 USB control transport (one active binding)
 compatible: "wirelink,usb-ctrl"
 include: base.yaml

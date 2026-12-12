@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_library(calculator_test_service STATIC service.c generated/peer.c)
 target_include_directories(calculator_test_service PUBLIC . generated ../generated)
 target_link_libraries(calculator_test_service PUBLIC CalculatorSdk::client Wirelink::udp)

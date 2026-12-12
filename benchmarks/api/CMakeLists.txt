@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 wirelink_wlc_generate(TARGET api_protocol SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/endpoint_api.wl")
 add_executable(wirelink_api_benchmark micro.cpp fixture.c)
 target_compile_features(wirelink_api_benchmark PRIVATE cxx_std_20)

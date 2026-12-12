@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink full-duplex fixed-block SPI link
 compatible: "wirelink,spi"
 include: spi-device.yaml

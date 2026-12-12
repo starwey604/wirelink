@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "../../tests/fixtures/model_transport.h"
 /* Deterministic application/packet-time model, not a hardware CPU benchmark. */
 #include "mixed.h"

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "workload.h"
 #include <string.h>
 static void varint(uint8_t *out, size_t *n, uint64_t v) {

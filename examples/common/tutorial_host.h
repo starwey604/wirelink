@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TUTORIAL_HOST_H
 #define WIRELINK_TUTORIAL_HOST_H
 #include "wirelink/clock.h"

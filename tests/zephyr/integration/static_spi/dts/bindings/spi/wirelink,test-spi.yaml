@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: In-process SPI controller/peripheral bridge for Wirelink integration tests
 compatible: "wirelink,test-spi"
 include: spi-controller.yaml

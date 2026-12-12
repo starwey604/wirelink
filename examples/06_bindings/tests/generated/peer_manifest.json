@@ -21,13 +21,13 @@
   "artifacts": [
     {
       "path": "peer.c",
-      "size": 12389,
-      "digest": "0x6d9c00dac00dfcd8"
+      "size": 12382,
+      "digest": "0x314bf897c5dd04dc"
     },
     {
       "path": "peer.h",
-      "size": 3515,
-      "digest": "0x7a12e4d6f1cec56e"
+      "size": 3629,
+      "digest": "0xad1251429d1b8320"
     }
   ],
   "nodes": [

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Verify removed options and mismatched compilers are rejected."""
 import argparse
 import json

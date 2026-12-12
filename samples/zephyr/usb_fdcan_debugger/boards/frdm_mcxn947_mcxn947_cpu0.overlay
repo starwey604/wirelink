@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 / {
   aliases { fdcan-bus = &flexcan0; };
   wl_link: wirelink-usb {

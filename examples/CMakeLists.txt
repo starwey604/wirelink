@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # Checked-in deterministic WLC output keeps the default C build tool-independent.
 add_library(wirelink_example_codec STATIC endpoint/generated/demo.c)
 target_include_directories(wirelink_example_codec PUBLIC endpoint/generated)

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/byte_fifo.h"
 
 const size_t *packet_serial_fifo_layout(void) {

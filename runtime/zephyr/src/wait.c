@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/zephyr/wait.h"
 #include "wirelink/zephyr/detail/timeout.h"
 #include <errno.h>

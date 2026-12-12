@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "probe.h"
 #include <stdlib.h>
 static probe_node_t endpoint;

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/zephyr/detail/timeout.h"
 #include "wirelink/zephyr/uart_poll.h"
 #include <zephyr/drivers/uart.h>

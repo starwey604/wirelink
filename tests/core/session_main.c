@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/platform.h"
 #include <stdio.h>
 int session_run(wl_session_source_t source);

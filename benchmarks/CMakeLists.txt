@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # The report and parser tests need only Python, independently of native benchmarks.
 if(_wl_build_tests AND Python3_Interpreter_FOUND)
   add_subdirectory(report)

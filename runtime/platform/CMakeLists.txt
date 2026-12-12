@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_library(wirelink_platform native.c)
 add_library(Wirelink::platform ALIAS wirelink_platform)
 set_target_properties(wirelink_platform PROPERTIES EXPORT_NAME platform)

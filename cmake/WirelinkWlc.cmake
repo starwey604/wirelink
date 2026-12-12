@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/WirelinkWlcVerifyManifest.cmake")
 

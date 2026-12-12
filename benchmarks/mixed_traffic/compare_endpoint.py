@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Validate current kernel model captures; report simulated-time changes only."""
 import argparse
 import json

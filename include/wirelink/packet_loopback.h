@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_PACKET_LOOPBACK_H_
 #define WIRELINK_PACKET_LOOPBACK_H_
 #include "wirelink/transport.h"

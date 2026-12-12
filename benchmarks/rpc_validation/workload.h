@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef RPC_VALIDATION_WORKLOAD_H
 #define RPC_VALIDATION_WORKLOAD_H
 #include "validation.h"

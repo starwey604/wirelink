@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Require specific dependency diagnostics, not just any configure failure."""
 import pathlib
 import subprocess

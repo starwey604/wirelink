@@ -21,13 +21,13 @@
   "artifacts": [
     {
       "path": "control.c",
-      "size": 14085,
-      "digest": "0xa33540b585e68f7e"
+      "size": 14078,
+      "digest": "0xfe7aca1ffbb48cb2"
     },
     {
       "path": "control.h",
-      "size": 2243,
-      "digest": "0x3afe5a0790752393"
+      "size": 2236,
+      "digest": "0xd3b287541773ab77"
     }
   ],
   "nodes": []

@@ -10,7 +10,7 @@ sidebar:
 ## 代码规范与核心红线
 
 1. **ISO C11 严格约束**: `src/` 与 `include/wirelink/` 必须在 GCC 与 Clang `-Wall -Wextra -Wpedantic -Werror` 下零警告编译通过；绝对禁止引入 `<stdlib.h>` 堆分配（`malloc`/`free`）、操作系统线程原语或隐式系统时钟调用。
-2. **风格与命名约定**: C 文件采用 2 空格缩进、同位花括号与 `snake_case` 函数命名；对外公开符号以 `wl_` 开头，宏与枚举常量以 `WL_` 开头，保留 Apache-2.0 SPDX 头。
+2. **风格与命名约定**: C 文件采用 2 空格缩进、同位花括号与 `snake_case` 函数命名；对外公开符号以 `wl_` 开头，宏与枚举常量以 `WL_` 开头，保留 ISC SPDX 头。
 3. **Rust 与生成确定性**: `wlc/` 的改动须通过 `cargo fmt --manifest-path wlc/Cargo.toml --check` 与零警告 clippy 校验；确保 `wlc` 生成的 C 与清单文件字节 100% 确定，不夹带时间戳或绝对路径。
 4. **兼容性基线保护**: 除非发生有意的线协议或 ABI 合同升级，不要破坏 `tests/fixtures/wlc/generated/` 与 `wlc/tests/fixtures/` 中的生成基线。
 

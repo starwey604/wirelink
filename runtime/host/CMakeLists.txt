@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 find_package(Threads REQUIRED)
 add_library(wirelink_host STATIC src/executor.cpp)
 add_library(Wirelink::host ALIAS wirelink_host)

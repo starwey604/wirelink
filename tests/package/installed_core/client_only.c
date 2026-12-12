@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "roles.h"
 #include <stdlib.h>
 #ifdef EXPECT_USB_RX_UNIT

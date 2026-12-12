@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_GENERATED_PEER_H
 #define WIRELINK_GENERATED_PEER_H
 
@@ -220,6 +220,10 @@ typedef struct {
   int32_t (*on_configure)(void *, const peer_configure_request_t *, peer_configure_response_t *);
   int32_t (*on_get_info)(void *, const peer_info_request_t *, peer_info_response_t *);
 } device_peer_handlers_t;
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct device_peer_node {
   wl_node_t node;
   wl_packet_rx_meta_t rx_meta[2U];
@@ -233,6 +237,9 @@ struct device_peer_node {
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEVICE_PEER_RX_UNIT_SIZE];
   device_peer_tx_write_fn tx_write;
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
 wl_err_t device_peer_bind(device_peer_node_t *self, wl_transport_t *transport, const device_peer_handlers_t *handlers, void *user);
 wl_err_t device_peer_bind_instance(device_peer_node_t *self, uint32_t instance, wl_transport_t *transport, const device_peer_handlers_t *handlers, void *user);

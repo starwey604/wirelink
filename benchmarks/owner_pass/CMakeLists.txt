@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 if(NOT TARGET Wirelink::host)
   message(FATAL_ERROR "Owner-pass model requires the current host component")
 endif()

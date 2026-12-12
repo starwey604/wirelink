@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_executable(wirelink_composed_services main.c)
 target_include_directories(wirelink_composed_services PRIVATE ../common)
 wirelink_target_schema(wirelink_composed_services product.wl NODE product TRANSPORT loopback

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 sample:
   name: Wirelink generated endpoints over Zephyr UDP
   description: Managed RPC, telemetry and synchronous waits on native UDP loopback

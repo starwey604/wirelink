@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Run identity: revision, build environment, CPU identity, workload hash.
 
 See benchmarks/SPEC.md ("Output layout", the environment fields and the

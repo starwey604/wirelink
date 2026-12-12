@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TEST_ENVIRONMENT_H
 #define WIRELINK_TEST_ENVIRONMENT_H
 #include "wirelink/environment.h"

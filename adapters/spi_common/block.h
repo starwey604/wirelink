@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_SPI_BLOCK_H_
 #define WL_SPI_BLOCK_H_
 

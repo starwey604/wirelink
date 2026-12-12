@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/platform.h"
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>

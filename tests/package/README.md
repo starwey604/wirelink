@@ -13,4 +13,3 @@ Configure the consumers against a fresh Wirelink installation with
 | `calculator_consumer`, `device_consumer` | Installed SDK headers and libraries. Install both example SDKs into the prefix before running the device consumer. |
 
 The bindings workflow builds and tests wheels against independent C peers.
-Zephyr patch checks and their host fixtures live in `tests/zephyr/host_fixtures/`.

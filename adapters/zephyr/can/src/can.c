@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/zephyr/can.h"
 #include "wirelink/zephyr/detail/callback_guard.h"
 #include "wirelink/zephyr/detail/timeout.h"

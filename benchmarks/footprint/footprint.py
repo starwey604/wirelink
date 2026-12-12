@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Measure Wirelink's static footprint.
 
 The default ``objects`` mode compiles every core translation unit on its own and

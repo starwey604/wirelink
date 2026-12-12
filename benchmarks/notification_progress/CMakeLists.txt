@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 wirelink_wlc_generate(TARGET notification_protocol
   SCHEMA "${PROJECT_SOURCE_DIR}/tests/fixtures/static_endpoint/usb.wl")
 add_executable(wirelink_notification_census census.c)

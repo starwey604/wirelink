@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_SAMPLE_UDP_NETWORK_H_
 #define WIRELINK_SAMPLE_UDP_NETWORK_H_
 #include <zephyr/net/net_config.h>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_API_FIXTURE_H
 #define WIRELINK_API_FIXTURE_H
 #include <stddef.h>

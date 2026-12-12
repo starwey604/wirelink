@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink native vendor bulk USB transport (one active binding)
 compatible: "wirelink,usb-bulk"
 include: base.yaml

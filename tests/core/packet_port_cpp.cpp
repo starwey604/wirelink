@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "packet_port_abi.h"
 #include <atomic>
 #include <algorithm>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <calculator/client.hpp>
 #include "server.hpp"
 #include <future>

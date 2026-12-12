@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 cmake_minimum_required(VERSION 3.21)
 set(HARNESS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(WIRELINK_SOURCE_DIR "${HARNESS_ROOT}" CACHE PATH "Core under test; may be a frozen Git export")

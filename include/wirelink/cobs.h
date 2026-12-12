@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: ISC */
 #ifndef INCLUDE_WIRELINK_COBS_H_
 #define INCLUDE_WIRELINK_COBS_H_
 

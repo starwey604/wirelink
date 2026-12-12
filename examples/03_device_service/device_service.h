@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef EXAMPLE_DEVICE_SERVICE_H
 #define EXAMPLE_DEVICE_SERVICE_H
 #include "device.h"

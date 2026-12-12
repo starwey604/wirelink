@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 
 #ifndef INCLUDE_WIRELINK_TYPE_H_
 #define INCLUDE_WIRELINK_TYPE_H_

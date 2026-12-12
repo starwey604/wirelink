@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <wirelink/wirelink.h>
 int main(void) {
   uint8_t bytes[64]; size_t length = 0;

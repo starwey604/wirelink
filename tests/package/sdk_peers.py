@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Generate test-only servers with independent C symbols and identical wire IDs."""
 from pathlib import Path
 import re

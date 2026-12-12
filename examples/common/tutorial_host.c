@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "tutorial_host.h"
 #include "wirelink/platform.h"
 #include <errno.h>

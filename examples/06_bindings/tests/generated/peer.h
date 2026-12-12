@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_GENERATED_PEER_H
 #define WIRELINK_GENERATED_PEER_H
 
@@ -65,6 +65,10 @@ typedef wl_err_t (*calculator_peer_tx_write_fn)(calculator_peer_node_t *self, co
 typedef struct {
   int32_t (*on_add)(void *, const peer_add_request_t *, peer_add_response_t *);
 } calculator_peer_handlers_t;
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct calculator_peer_node {
   wl_node_t node;
   wl_packet_rx_meta_t rx_meta[2U];
@@ -77,6 +81,9 @@ struct calculator_peer_node {
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][CALCULATOR_PEER_RX_UNIT_SIZE];
   calculator_peer_tx_write_fn tx_write;
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
 wl_err_t calculator_peer_bind(calculator_peer_node_t *self, wl_transport_t *transport, const calculator_peer_handlers_t *handlers, void *user);
 wl_err_t calculator_peer_bind_instance(calculator_peer_node_t *self, uint32_t instance, wl_transport_t *transport, const calculator_peer_handlers_t *handlers, void *user);

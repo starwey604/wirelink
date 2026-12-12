@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_CPP_SESSION_HPP
 #define WIRELINK_CPP_SESSION_HPP
 #include "wirelink/cpp/result.hpp"

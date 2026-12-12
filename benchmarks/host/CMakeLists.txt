@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_executable(wirelink_transport_benchmark transport_benchmark.cpp)
 target_compile_features(wirelink_transport_benchmark PRIVATE cxx_std_20)
 target_include_directories(wirelink_transport_benchmark PRIVATE ${PROJECT_SOURCE_DIR}/examples/common)

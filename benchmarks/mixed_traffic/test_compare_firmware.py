@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 import unittest
 
 from compare_firmware import CPU_KEYS, RETRY_KEYS, parse, summarize

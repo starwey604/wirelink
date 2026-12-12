@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # Both inspect and compile report the same minimum Wirelink version.
 function(_wirelink_wlc_check_requirements metadata)
   foreach(field IN ITEMS wirelink_major wirelink_min_minor)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 import "../../../examples/05_zephyr_udp/udp_demo.wl";
 
 // Both roles exercise real bidirectional sockets without widening the teaching nodes.

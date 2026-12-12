@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_HOST_RPC_TASK_HPP
 #define WIRELINK_HOST_RPC_TASK_HPP
 #include "wirelink/host/endpoint.h"

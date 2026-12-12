@@ -160,4 +160,4 @@ ctest --test-dir build/core --output-on-failure
 - **[开发与验证指南](docs/development.md)**：目录职责、测试矩阵、Zephyr Twister、libFuzzer 与体积验收命令。
 - **[可编译教学示例 (`examples/`)](examples/)** · **[Zephyr 工程示例 (`samples/zephyr/`)](samples/zephyr/)** · **[基准测试 (`benchmarks/`)](benchmarks/)**
 
-[Apache-2.0 许可证](LICENSE)
+[ISC 许可证](LICENSE)

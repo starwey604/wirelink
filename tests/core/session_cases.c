@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "../fixtures/model_transport.h"
 #include "session.h"
 #include "wirelink/environment.h"

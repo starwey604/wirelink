@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TEST_CLOCK_BRIDGE_H
 #define WIRELINK_TEST_CLOCK_BRIDGE_H
 #include <stdint.h>

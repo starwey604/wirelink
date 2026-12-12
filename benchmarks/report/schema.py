@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """wirelink-benchmark-v2 normalization: measurements, documents, hashes.
 
 Suite-native outputs stay authoritative in raw/; this module converts them

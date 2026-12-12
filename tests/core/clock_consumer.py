@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Exercise a native-owned endpoint through exported C, with no Python callbacks."""
 import ctypes as c
 import sys

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TEST_UART_FIXTURE_H_
 #define WIRELINK_TEST_UART_FIXTURE_H_
 #include "wirelink/node.h"

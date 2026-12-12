@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 sample:
   name: Wirelink generated endpoint clock
   description: Explicit owner uptime clock and zero core clock reads over packet loopback

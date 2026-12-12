@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 foreach(role client server)
   add_executable(udp_peer_${role} ${role}.c)
   wirelink_target_schema(udp_peer_${role} udp_demo.wl NODE udp_${role} TRANSPORT udp)

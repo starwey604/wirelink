@@ -3,6 +3,7 @@ name: Zephyr CI
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -37,15 +38,6 @@ jobs:
 
       - uses: ./wirelink/.github/actions/setup-wlc
 
-      - name: Apply the qualified platform patches
-        shell: bash
-        run: |
-          zephyr_tree="$(west list zephyr -f '{abspath}')"
-          for patch in esp32-uart-err-check esp32-uart-async-perf esp32s3-rpc-layout dwc2-bulk-zlp; do
-            git -C "$zephyr_tree" apply --check "$GITHUB_WORKSPACE/wirelink/adapters/zephyr/patches/$patch.patch"
-            git -C "$zephyr_tree" apply "$GITHUB_WORKSPACE/wirelink/adapters/zephyr/patches/$patch.patch"
-          done
-
       - name: Run Twister
         run: >-
           west twister
@@ -77,6 +69,16 @@ jobs:
           --inline-logs
           --outdir twister-endpoint-clock-out
 
+      - name: Build USB-to-FDCAN debugger sample (FRDM-MCXN947)
+        run: >-
+          west twister
+          -T ${{ github.workspace }}/wirelink/samples/zephyr/usb_fdcan_debugger
+          -p frdm_mcxn947/mcxn947/cpu0
+          --build-only
+          --inline-logs
+          -x=WIRELINK_WLC_EXECUTABLE=${{ env.WIRELINK_WLC_EXECUTABLE }}
+          --outdir twister-fdcan-debugger-out
+
   usb-bulk-esp32s3:
     name: USB bulk sample (ESP32-S3 build)
     runs-on: ubuntu-latest
@@ -100,15 +102,6 @@ jobs:
           ccache-cache-key: usb-bulk-esp32s3
 
       - uses: ./wirelink/.github/actions/setup-wlc
-
-      - name: Apply the qualified platform patches
-        shell: bash
-        run: |
-          zephyr_tree="$(west list zephyr -f '{abspath}')"
-          for patch in esp32-uart-err-check esp32-uart-async-perf esp32s3-rpc-layout dwc2-bulk-zlp; do
-            git -C "$zephyr_tree" apply --check "$GITHUB_WORKSPACE/wirelink/adapters/zephyr/patches/$patch.patch"
-            git -C "$zephyr_tree" apply "$GITHUB_WORKSPACE/wirelink/adapters/zephyr/patches/$patch.patch"
-          done
 
       - name: Build normal and CPU telemetry samples
         run: >-

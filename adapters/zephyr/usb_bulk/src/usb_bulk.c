@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 /* K1 isolated port binding, derived from the product usb_bulk adapter.
  * Descriptor/net_buf/ZLP/reconfiguration behavior is retained. This source
  * replaces that adapter in a prototype build; it never links the old core. */

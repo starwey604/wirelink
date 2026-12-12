@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 cmake_minimum_required(VERSION 3.21)
 project(DeviceSdk VERSION 1.0.0 LANGUAGES C CXX)
 include(CTest)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_executable(arm_server server.c)
 add_executable(arm_client client.c client_async.c)
 wirelink_target_schema(arm_server arm_control.wl NODE arm TRANSPORT udp)

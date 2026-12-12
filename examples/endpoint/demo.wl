@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 version 1;
 message Request @id(40) { int32 input @id(1); }
 message Response @id(41) { int32 output @id(1); }

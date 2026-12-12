@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_USB_SAMPLE_APPLICATION_H
 #define WIRELINK_USB_SAMPLE_APPLICATION_H
 #include "control.h"

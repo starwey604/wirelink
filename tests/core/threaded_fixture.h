@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TEST_THREADED_FIXTURE_H
 #define WIRELINK_TEST_THREADED_FIXTURE_H
 #ifdef __cplusplus

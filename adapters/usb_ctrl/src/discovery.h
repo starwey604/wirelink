@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_USB_CTRL_DISCOVERY_H
 #define WL_USB_CTRL_DISCOVERY_H
 #include <libusb.h>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/packet_loopback.h"
 #include <string.h>
 static wl_err_t attach(wl_transport_t *transport, const wl_transport_attach_t *info) {

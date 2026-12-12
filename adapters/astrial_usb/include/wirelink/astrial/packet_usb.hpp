@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ASTRIAL_PACKET_USB_HPP_
 #define WIRELINK_ASTRIAL_PACKET_USB_HPP_
 #include <astrial/Usb.hpp>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/byte_fifo.h"
 #include <stdbool.h>
 #include <string.h>

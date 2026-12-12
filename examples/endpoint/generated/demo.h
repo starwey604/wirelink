@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_GENERATED_DEMO_H
 #define WIRELINK_GENERATED_DEMO_H
 
@@ -88,6 +88,10 @@ typedef struct {
   int32_t (*on_execute)(void *, const request_t *, response_t *);
   void (*on_event)(void *, const event_t *);
 } demo_handlers_t;
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct demo_node {
   wl_node_t node;
   wl_packet_rx_meta_t rx_meta[2U];
@@ -103,6 +107,9 @@ struct demo_node {
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEMO_RX_UNIT_SIZE];
   demo_tx_write_fn tx_write;
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
 wl_err_t demo_bind(demo_node_t *self, wl_transport_t *transport, const demo_handlers_t *handlers, void *user);
 wl_err_t demo_bind_instance(demo_node_t *self, uint32_t instance, wl_transport_t *transport, const demo_handlers_t *handlers, void *user);

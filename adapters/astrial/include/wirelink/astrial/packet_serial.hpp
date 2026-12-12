@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ASTRIAL_PACKET_SERIAL_HPP_
 #define WIRELINK_ASTRIAL_PACKET_SERIAL_HPP_
 #include <astrial/Serial.hpp>

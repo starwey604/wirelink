@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Check source-backed snippets, local routes, and quiz answer cardinality."""
 from pathlib import Path
 import re

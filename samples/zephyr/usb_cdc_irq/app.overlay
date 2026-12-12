@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 
 &zephyr_udc0 {
   cdc_acm_uart0: cdc_acm_uart0 {

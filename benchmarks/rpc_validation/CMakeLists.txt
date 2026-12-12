@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 if(RPC_VALIDATION_CODEC_DIR)
   add_library(rpc_validation_codec STATIC "${RPC_VALIDATION_CODEC_DIR}/validation.c")
   target_include_directories(rpc_validation_codec PUBLIC "${RPC_VALIDATION_CODEC_DIR}")

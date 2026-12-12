@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Strict comparison of complete codec-plan host or firmware captures."""
 import argparse
 import json

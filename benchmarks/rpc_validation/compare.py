@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Compare complete v2 host or FIRMWARE RPC validation workloads; reject partial runs."""
 import argparse
 import json

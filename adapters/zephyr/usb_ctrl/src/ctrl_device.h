@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_CTRL_DEVICE_H
 #define WL_CTRL_DEVICE_H
 #include "../../../usb_ctrl/protocol.h"

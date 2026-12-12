@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "device_service.h"
 #include "self_test.h"
 #include "loopback_owner.h"

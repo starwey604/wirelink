@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Validate current model firmware captures; keep simulated time and cycles separate."""
 import argparse
 import json

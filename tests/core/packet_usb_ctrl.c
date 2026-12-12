@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "ctrl_device.h"
 #include "wirelink/wire.h"
 #include <string.h>

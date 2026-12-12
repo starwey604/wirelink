@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 sample:
   name: Wirelink typed RPC ownership
   description: Four-call admission, owned values, chaining, physical leases and deadlines

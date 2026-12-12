@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink native packets over single Classic CAN or CAN FD frames
 compatible: "wirelink,can"
 include: base.yaml

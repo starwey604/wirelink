@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/cpp/session.hpp"
 #include "wirelink/udp.h"
 #include "wirelink/host/executor.hpp"

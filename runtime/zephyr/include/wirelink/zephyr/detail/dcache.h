@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ZEPHYR_DETAIL_DCACHE_H
 #define WIRELINK_ZEPHYR_DETAIL_DCACHE_H
 

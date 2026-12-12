@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "probe.h"
 #include <cstdlib>
 static wl_err_t loopback(probe_node_t *node, const uint8_t *data, size_t length) {

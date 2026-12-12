@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 cmake_minimum_required(VERSION 3.28.0)
 set(WIRELINK_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 list(APPEND ZEPHYR_EXTRA_MODULES ${WIRELINK_ROOT})

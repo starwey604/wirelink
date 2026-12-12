@@ -96,7 +96,7 @@ west twister -T samples/zephyr \
 
 当前活跃单元测试与集成套件目录：
 - `tests/zephyr/unit/`: `cobs`、`generated_codec`、`static_packet_port`、`static_stream`
-- `tests/zephyr/integration/`: `cobs`、`mixed_traffic`、`static_uart`、`static_udp`、`static_usb_bulk`、`udp_socket_contract`、`waiter`
+- `tests/zephyr/integration/`: `cobs`、`mixed_traffic`、`static_can`、`static_spi`、`static_uart`、`static_udp`、`static_usb_bulk`、`static_usb_cdc`、`static_usb_ctrl`、`udp_socket_contract`、`waiter`
 
 ### 6. 静态代码体积测算（`-Os`）
 
@@ -117,7 +117,7 @@ Cortex-M4 静态 RAM 对照：用 `wlc compile tests/fixtures/static_endpoint/se
 | 内核状态机 / 队列 / 超时取消 | [`src/endpoint.c`](../src/endpoint.c)、[`endpoint.h`](../include/wirelink/endpoint.h) | `ctest --test-dir build/core`、`tests/zephyr/unit/static_packet_port`、`tests/zephyr/integration/mixed_traffic` |
 | 规范帧头 / RPC 子头 | [`wire.h`](../include/wirelink/wire.h)、`wlc/src/codegen/wire.rs` | `cargo test`、`build/fuzz`、`tests/zephyr/unit/generated_codec` |
 | TLV / Positional 编解码运行时 | [`src/codec.c`](../src/codec.c)、[`codec.h`](../include/wirelink/codec.h) | `tests/zephyr/unit/generated_codec`、`cargo test`、`build/fuzz` |
-| `cobs_crc16` / `length16` 流连接器 | [`src/cobs_crc16_stream.c`](../src/cobs_crc16_stream.c)、[`src/length16_none_stream.c`](../src/length16_none_stream.c)、[`src/crc.c`](../src/crc.c) | `tests/zephyr/unit/{cobs,static_stream}`、`tests/core/packet_tool.c`、`build/fuzz` |
+| `cobs_crc16` / `length16` / `length16_crc16` 流连接器 | [`src/cobs_crc16_stream.c`](../src/cobs_crc16_stream.c)、[`src/length16_none_stream.c`](../src/length16_none_stream.c)、[`src/length16_crc16_stream.c`](../src/length16_crc16_stream.c)、[`src/crc.c`](../src/crc.c) | `tests/zephyr/unit/{cobs,static_stream}`、`tests/core/packet_tool.c`、`build/fuzz` |
 | `wlc` 代码生成引擎与单结构体 API | `wlc/src/codegen/` | `cargo test`、`cargo clippy`、用配套 WLC 构建并运行默认示例与生成节点测试 |
 | 文档与示例片段同步 | `README*.md`、`docs/*.md`、`wlc/README.md`、`examples/` 锚点 | `python3 tests/tutorials/doc_sources.py` |
 

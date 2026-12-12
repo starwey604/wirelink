@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 # Historical workload tooling: requires archived old binaries/reports, not the current product.
 """Alternate frozen baseline/candidate executables; never run them concurrently."""
 import argparse

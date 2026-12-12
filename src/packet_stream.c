@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/packet_stream.h"
 void wl_packet_stream_notify(void *user) {
   wl_packet_stream_t *s = user;

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/zephyr/udp.h"
 #include "udp_socket_contract.h"
 #include <zephyr/net/socket.h>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_PACKET_STREAM_INTERNAL_H
 #define WL_PACKET_STREAM_INTERNAL_H
 #include "wirelink/packet_stream.h"

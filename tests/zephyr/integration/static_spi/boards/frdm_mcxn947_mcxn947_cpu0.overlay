@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 &flexcomm1_lpspi1 {
   status = "okay";
   wl_link: wirelink@0 {

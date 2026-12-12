@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_UDP_PEER_BUSINESS_H
 #define WIRELINK_UDP_PEER_BUSINESS_H
 #include "udp_demo.h"

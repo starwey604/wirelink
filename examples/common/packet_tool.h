@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_EXAMPLE_PACKET_TOOL_H
 #define WIRELINK_EXAMPLE_PACKET_TOOL_H
 #include "wirelink/node.h"

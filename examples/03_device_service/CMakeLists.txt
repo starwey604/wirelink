@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_executable(wirelink_device_service_demo client.c device_service.c calculator_service.c self_test.c)
 target_include_directories(wirelink_device_service_demo PRIVATE ../common)
 wirelink_target_schema(wirelink_device_service_demo device.wl ALL_NODES TRANSPORT loopback)

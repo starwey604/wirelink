@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 description: Wirelink COBS/CRC16 transport on a UART controller
 compatible: "wirelink,uart"
 include: base.yaml

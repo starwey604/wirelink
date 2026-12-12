@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/cpp/serial.hpp"
 #include "wirelink/astrial/packet_serial.hpp"
 namespace wirelink {

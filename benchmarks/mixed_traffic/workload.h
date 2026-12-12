@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef MIXED_TRAFFIC_WORKLOAD_H_
 #define MIXED_TRAFFIC_WORKLOAD_H_
 #include <stdbool.h>

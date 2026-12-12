@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <astrial/Usb.hpp>
 #include "packet_tool_io.hpp"
 #include "control.h"

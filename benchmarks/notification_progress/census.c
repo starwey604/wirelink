@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "../../tests/fixtures/model_transport.h"
 #include "usb.h"
 #include <inttypes.h>

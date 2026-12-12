@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Gate evaluation and exit codes shared by every benchmark comparison.
 
 The rules follow benchmarks/SPEC.md:

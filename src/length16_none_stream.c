@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "packet_stream_internal.h"
 size_t wl_packet_stream_length16_none_bound(size_t size) { return size <= 2052U ? size + 2U : 0U; }
 wl_err_t wl_packet_stream_length16_none_init(wl_packet_stream_t *s,
@@ -45,7 +45,7 @@ wl_err_t wl_packet_stream_length16_none_feed(wl_packet_stream_t *s, const uint8_
       if (++s->prefix_bytes < 2U)
         continue;
       if (s->expected < 4U || s->expected > s->config.maximum_rx_frame_size) {
-        s->discard = s->expected;
+        s->discard = (uint32_t)s->expected;
         s->expected = 0U;
         s->prefix_bytes = 0U;
         if (result == WL_OK)

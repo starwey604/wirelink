@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Extend only three application files; unchanged generation/owner infrastructure."""
 import argparse
 from pathlib import Path

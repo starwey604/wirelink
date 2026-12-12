@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 set(ASTRIAL_BUILD_USB ON CACHE BOOL "" FORCE)
 set(ASTRIAL_ENABLE_IPO OFF CACHE BOOL "" FORCE)
 add_subdirectory("${WIRELINK_TEST_ASTRIAL_SOURCE_DIR}" astrial EXCLUDE_FROM_ALL)

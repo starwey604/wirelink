@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef USB_FDCAN_DEBUGGER_BRIDGE_H
 #define USB_FDCAN_DEBUGGER_BRIDGE_H
 

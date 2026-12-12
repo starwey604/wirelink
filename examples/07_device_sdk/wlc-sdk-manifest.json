@@ -82,13 +82,13 @@
   "artifacts": [
     {
       "path": "CMakeLists.txt",
-      "size": 3588,
-      "digest": "0xed1aa0b79bbcbcb7"
+      "size": 3581,
+      "digest": "0x22a26c7d8d31c9fb"
     },
     {
       "path": "LICENSE",
-      "size": 11358,
-      "digest": "0x836c8ab0c6468568"
+      "size": 728,
+      "digest": "0x6ac63ae4ccdeb60b"
     },
     {
       "path": "README.md",
@@ -102,28 +102,28 @@
     },
     {
       "path": "generated/device.c",
-      "size": 45875,
-      "digest": "0xd8ce18bd7c6324fa"
+      "size": 45868,
+      "digest": "0x777474609320c5f6"
     },
     {
       "path": "generated/device.h",
-      "size": 10414,
-      "digest": "0x7c8c02e1a33fa5e2"
+      "size": 10528,
+      "digest": "0xb8263f96f2d4aeae"
     },
     {
       "path": "generated/device_manifest.json",
       "size": 2459,
-      "digest": "0x3d98b27d9f660058"
+      "digest": "0xd11fa4a22a523f94"
     },
     {
       "path": "include/device/client.hpp",
-      "size": 1711,
-      "digest": "0xa9d4a75828b566bb"
+      "size": 1704,
+      "digest": "0xbe308598c9514dff"
     },
     {
       "path": "include/device/types.hpp",
-      "size": 2289,
-      "digest": "0xbee0065f78a4a94a"
+      "size": 2282,
+      "digest": "0x299fce3450409f06"
     },
     {
       "path": "licenses/nanobind.txt",
@@ -142,23 +142,23 @@
     },
     {
       "path": "pyproject.toml",
-      "size": 922,
-      "digest": "0xce16ef2a30abacdb"
+      "size": 915,
+      "digest": "0xad3336591d2e267f"
     },
     {
       "path": "python/device_sdk/__init__.py",
-      "size": 16245,
-      "digest": "0x47ff04193dd02983"
+      "size": 16238,
+      "digest": "0x9f31369e77775607"
     },
     {
       "path": "python/device_sdk/_native.pyi",
-      "size": 1730,
-      "digest": "0x0248fc16ebc4815e"
+      "size": 1723,
+      "digest": "0x67eb97955f2d8be2"
     },
     {
       "path": "python/device_sdk/_runtime.py",
-      "size": 13516,
-      "digest": "0xf0349fe9b8932b57"
+      "size": 13509,
+      "digest": "0x4145ddff2d7142ab"
     },
     {
       "path": "python/device_sdk/py.typed",
@@ -167,33 +167,33 @@
     },
     {
       "path": "src/client.cpp",
-      "size": 4552,
-      "digest": "0x130c775fc90d80f5"
+      "size": 4545,
+      "digest": "0x727bad079933d179"
     },
     {
       "path": "src/endpoint.c",
-      "size": 1730,
-      "digest": "0xbe7a2eb4d9c5d50e"
+      "size": 1723,
+      "digest": "0xa8f3cccc56ffc062"
     },
     {
       "path": "src/endpoint.h",
-      "size": 584,
-      "digest": "0x57b10d48a65126e1"
+      "size": 577,
+      "digest": "0x4c30747c0e30254d"
     },
     {
       "path": "src/native.hpp",
-      "size": 399,
-      "digest": "0xcbaff8bbb1127a01"
+      "size": 392,
+      "digest": "0x04937bb92c35ad45"
     },
     {
       "path": "src/python.cpp",
-      "size": 13424,
-      "digest": "0xfbe74165e4f5bc43"
+      "size": 13417,
+      "digest": "0xe4dc6b705ea5b797"
     },
     {
       "path": "src/values.hpp",
-      "size": 9248,
-      "digest": "0x6b751cc362596bad"
+      "size": 9241,
+      "digest": "0x7793cb664eca9dc1"
     },
     {
       "path": "wlc-sdk-info.json",

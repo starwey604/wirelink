@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/WirelinkWlc.cmake")
 zephyr_library_named(wirelink)
 set(_wl ${ZEPHYR_CURRENT_MODULE_DIR})

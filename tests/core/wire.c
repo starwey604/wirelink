@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/wire.h"
 
 #define WL_FRAME_MAX_PAYLOAD 2048U

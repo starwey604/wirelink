@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/byte_fifo.h"
 wl_err_t wl_byte_fifo_to_cobs(wl_byte_fifo_t *fifo, wl_packet_stream_t *stream, unsigned budget) {
   wl_err_t result = WL_OK;

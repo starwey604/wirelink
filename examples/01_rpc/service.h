@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ARM_CONTROL_EXAMPLE_SERVICE_H
 #define WIRELINK_ARM_CONTROL_EXAMPLE_SERVICE_H
 #include "arm_control.h"

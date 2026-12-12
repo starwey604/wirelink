@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_executable(telemetry_publisher publisher.c)
 add_executable(telemetry_subscriber subscriber.c)
 wirelink_target_schema(telemetry_publisher telemetry.wl NODE arm TRANSPORT udp)

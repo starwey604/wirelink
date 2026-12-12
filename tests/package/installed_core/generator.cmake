@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 get_filename_component(fixture "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures/static_endpoint" ABSOLUTE)
 add_library(probe_api INTERFACE)
 wirelink_target_schema(probe_api "${fixture}/probe.wl" TRANSPORT loopback PROTOCOL_TARGET probe_native)

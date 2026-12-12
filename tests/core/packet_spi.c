@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #define _POSIX_C_SOURCE 200809L
 #include "spi_internal.h"
 #include "wirelink/crc.h"

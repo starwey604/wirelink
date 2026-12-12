@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_LINUX_SPI_INTERNAL_H_
 #define WL_LINUX_SPI_INTERNAL_H_
 #include "wirelink/spi.h"

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "bridge.h"
 #include "calculator_fixture.h"
 #include "loopback_owner.h"

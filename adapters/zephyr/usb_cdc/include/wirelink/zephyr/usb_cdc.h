@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ZEPHYR_USB_CDC_H_
 #define WIRELINK_ZEPHYR_USB_CDC_H_
 #include <zephyr/device.h>

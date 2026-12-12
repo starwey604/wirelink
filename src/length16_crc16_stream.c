@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "packet_stream_internal.h"
 #include "crc_internal.h"
 #include "wirelink/crc.h"

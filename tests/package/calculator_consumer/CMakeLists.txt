@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 cmake_minimum_required(VERSION 3.21)
 project(calculator_package_consumer LANGUAGES CXX)
 include(CTest)

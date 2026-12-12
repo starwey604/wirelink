@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Unified benchmark entry point; see benchmarks/SPEC.md.
 
 ``bench.py list``   print the suite registry and presets from presets.toml

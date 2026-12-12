@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_TRANSPORT_H_
 #define WIRELINK_TRANSPORT_H_
 #include "wirelink/io_readiness.h"

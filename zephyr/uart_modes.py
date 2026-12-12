@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Resolve the UART APIs needed by enabled Wirelink nodes for Kconfig."""
 import os
 import pickle

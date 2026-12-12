@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_GENERATED_DEVICE_H
 #define WIRELINK_GENERATED_DEVICE_H
 
@@ -225,6 +225,10 @@ typedef struct device_node device_node_t;
 #define DEVICE_RX_UNIT_SIZE 229U
 /* Accept and drain the whole frame, or reject it without consuming bytes. */
 typedef wl_err_t (*device_tx_write_fn)(device_node_t *self, const uint8_t *data, size_t length);
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct device_node {
   wl_node_t node;
   wl_packet_rx_meta_t rx_meta[2U];
@@ -234,6 +238,9 @@ struct device_node {
   alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEVICE_RX_UNIT_SIZE];
   device_tx_write_fn tx_write;
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
 wl_err_t device_bind(device_node_t *self, wl_transport_t *transport);
 wl_err_t device_bind_instance(device_node_t *self, uint32_t instance, wl_transport_t *transport);

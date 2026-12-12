@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Convert suite-native raw outputs into wirelink-benchmark-v2 measurements.
 
 raw/ stays authoritative: each suite's own compare.py parser is reused here

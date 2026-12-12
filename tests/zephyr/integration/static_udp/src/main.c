@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include <wirelink/zephyr.h>
 #include "session_echo.h"
 #include <zephyr/net/net_if.h>

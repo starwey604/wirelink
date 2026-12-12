@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/astrial/packet_serial.hpp"
 #include "wirelink/detail/coalescing_event.hpp"
 #include <atomic>

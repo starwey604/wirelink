@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: ISC */
 #ifndef INCLUDE_WIRELINK_SPAN_H_
 #define INCLUDE_WIRELINK_SPAN_H_
 

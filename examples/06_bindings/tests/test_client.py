@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 import os

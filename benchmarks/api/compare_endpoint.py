@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Compare current fixed-contract kernel API diagnostics; CPU gates are opt-in."""
 import argparse
 import json

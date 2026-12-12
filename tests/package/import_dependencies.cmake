@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 cmake_minimum_required(VERSION 3.21)
 if(NOT WIRELINK_SOURCE_DIR OR NOT MATCHING_WLC OR NOT TEST_BINARY_DIR)
   message(FATAL_ERROR "Set WIRELINK_SOURCE_DIR, MATCHING_WLC and TEST_BINARY_DIR")

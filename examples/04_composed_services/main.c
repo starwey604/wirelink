@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 /* Application-specific RAM upload/status protocol, sharing ordinary kernel TX/RPC.
  * No flash write, reboot, driver thread or generic service/bulk framework. */
 #include "product.h"

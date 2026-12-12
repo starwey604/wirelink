@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "wirelink/packet_port.h"
 #include "threaded_fixture.h"
 #include <stdio.h>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WL_USB_CTRL_BACKEND_H
 #define WL_USB_CTRL_BACKEND_H
 #include "wirelink/usb_ctrl.h"

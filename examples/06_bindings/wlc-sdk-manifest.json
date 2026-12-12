@@ -21,13 +21,13 @@
   "artifacts": [
     {
       "path": "CMakeLists.txt",
-      "size": 3728,
-      "digest": "0x69edaca5a9ac262d"
+      "size": 3721,
+      "digest": "0x59191b36c62e87f9"
     },
     {
       "path": "LICENSE",
-      "size": 11358,
-      "digest": "0x836c8ab0c6468568"
+      "size": 728,
+      "digest": "0x6ac63ae4ccdeb60b"
     },
     {
       "path": "README.md",
@@ -41,28 +41,28 @@
     },
     {
       "path": "generated/calculator.c",
-      "size": 16281,
-      "digest": "0x3e40f72170857397"
+      "size": 16274,
+      "digest": "0xa64248bc581b50a3"
     },
     {
       "path": "generated/calculator.h",
-      "size": 3739,
-      "digest": "0xd8ec41c34c049a06"
+      "size": 3853,
+      "digest": "0x3e037011fb195842"
     },
     {
       "path": "generated/calculator_manifest.json",
       "size": 1137,
-      "digest": "0x8fa30403d2adef50"
+      "digest": "0x909cb1348988d60b"
     },
     {
       "path": "include/calculator/client.hpp",
-      "size": 1384,
-      "digest": "0xe4ffff945d94850e"
+      "size": 1377,
+      "digest": "0xb0113aa5ee0f1faa"
     },
     {
       "path": "include/calculator/types.hpp",
-      "size": 348,
-      "digest": "0xa9b4f16645612248"
+      "size": 341,
+      "digest": "0xfd7c4d4e6a8a676c"
     },
     {
       "path": "licenses/nanobind.txt",
@@ -81,23 +81,23 @@
     },
     {
       "path": "pyproject.toml",
-      "size": 938,
-      "digest": "0xb2b58ddd82eb3e2b"
+      "size": 931,
+      "digest": "0x3d6c154da409381f"
     },
     {
       "path": "python/calculator_sdk/__init__.py",
-      "size": 5936,
-      "digest": "0xd0f3172496268ad2"
+      "size": 5929,
+      "digest": "0x91e2513fa441897e"
     },
     {
       "path": "python/calculator_sdk/_native.pyi",
-      "size": 1201,
-      "digest": "0x447f46a655573a99"
+      "size": 1194,
+      "digest": "0x878107d8be4ef4a5"
     },
     {
       "path": "python/calculator_sdk/_runtime.py",
-      "size": 13516,
-      "digest": "0xf0349fe9b8932b57"
+      "size": 13509,
+      "digest": "0x4145ddff2d7142ab"
     },
     {
       "path": "python/calculator_sdk/py.typed",
@@ -106,33 +106,33 @@
     },
     {
       "path": "src/client.cpp",
-      "size": 2837,
-      "digest": "0xd65c17e853553ace"
+      "size": 2830,
+      "digest": "0x21dcb687895cf22a"
     },
     {
       "path": "src/endpoint.c",
-      "size": 923,
-      "digest": "0xc94c78eb21d66c67"
+      "size": 916,
+      "digest": "0x5907e673a3056d43"
     },
     {
       "path": "src/endpoint.h",
-      "size": 464,
-      "digest": "0x1e22c8cee5eb08d0"
+      "size": 457,
+      "digest": "0x3d3fa5e16798757c"
     },
     {
       "path": "src/native.hpp",
-      "size": 371,
-      "digest": "0xabcfadb93c9a03af"
+      "size": 364,
+      "digest": "0x3cdd6771461f2c73"
     },
     {
       "path": "src/python.cpp",
-      "size": 5328,
-      "digest": "0x19842b4990c8964f"
+      "size": 5321,
+      "digest": "0xbcad6c544ad1fd5b"
     },
     {
       "path": "src/values.hpp",
-      "size": 1091,
-      "digest": "0x7101593a3d16092c"
+      "size": 1084,
+      "digest": "0x98e747d8270c3d20"
     },
     {
       "path": "wlc-sdk-info.json",

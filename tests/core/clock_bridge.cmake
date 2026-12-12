@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 add_library(wirelink_clock_bridge SHARED ${CMAKE_CURRENT_LIST_DIR}/clock_bridge.c ${CMAKE_CURRENT_LIST_DIR}/native_clock.cpp)
 target_compile_definitions(wirelink_clock_bridge PRIVATE CLOCK_BRIDGE_BUILD)
 target_link_libraries(wirelink_clock_bridge PRIVATE calculator_fixture_protocol Wirelink::packet_loopback)

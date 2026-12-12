@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 """Render a comparison as Markdown for a step summary or a PR comment."""
 from . import gate
 

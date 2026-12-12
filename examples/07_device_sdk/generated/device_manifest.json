@@ -82,13 +82,13 @@
   "artifacts": [
     {
       "path": "device.c",
-      "size": 45875,
-      "digest": "0xd8ce18bd7c6324fa"
+      "size": 45868,
+      "digest": "0x777474609320c5f6"
     },
     {
       "path": "device.h",
-      "size": 10414,
-      "digest": "0x7c8c02e1a33fa5e2"
+      "size": 10528,
+      "digest": "0xb8263f96f2d4aeae"
     }
   ],
   "nodes": [

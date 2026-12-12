@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_ZEPHYR_ESP32_HOT_ATTRIBUTES_H
 #define WIRELINK_ZEPHYR_ESP32_HOT_ATTRIBUTES_H
 

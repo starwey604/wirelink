@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: ISC
 version 1;
 message Axis @id(200) {
   required int32 coordinate @id(1);

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: ISC
 #
 # Wirelink development hardware: grant the active desktop session access to the
 # USB serial devices used to flash and monitor ESP32 boards.

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #ifndef WIRELINK_GENERATED_CONTROL_H
 #define WIRELINK_GENERATED_CONTROL_H
 

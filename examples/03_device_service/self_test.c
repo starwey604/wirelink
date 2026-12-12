@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 #include "self_test.h"
 int32_t device_server_on_self_test(device_server_node_t *self, const self_test_request_t *request,
                          self_test_response_t *response) {

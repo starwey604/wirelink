@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: ISC */
 // Exercise the actual tool command/retry code against the real sample application.
 // Neither USB nor serial is opened. Controlled driver completes only real RAM copies.
 #define main packet_transport_cli_main
