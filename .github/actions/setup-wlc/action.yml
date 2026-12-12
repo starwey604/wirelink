@@ -13,7 +13,7 @@ runs:
     - uses: actions/checkout@v5
       with:
         repository: starwey604/wlc
-        ref: ${{ inputs.ref || 'dc6e40d7f53fda93067e6bf181ba421bd4582418' }}
+        ref: ${{ inputs.ref || '9f43b81058fee492feb10a5f33edca6ecbbe3fbc' }}
         path: .tools/wlc
     - name: Build WLC with stable Rust
       shell: bash
