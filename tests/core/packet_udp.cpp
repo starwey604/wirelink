@@ -146,6 +146,8 @@ static void late_start_and_restart(wl_udp_config_t config) {
     assert(client.service() == WL_OK);
     assert(client.wait_for_activity(2ms) == WL_ERR_NO_DATA);
     send_tag(client, 2); // Leave any ICMP pending for the next send.
+    const auto pending = client.wait_for_activity(20ms);
+    assert(pending == WL_OK || pending == WL_ERR_NO_DATA);
     Peer server(config);
     send_tag(client, 3);
     receive_tag(server, 3);

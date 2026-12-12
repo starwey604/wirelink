@@ -476,7 +476,7 @@ static wl_err_t service_rx(wl_udp_t *udp) {
       udp->rx_claimed = true;
     }
     bool check_source = !udp->connected || udp->verify_source_until_empty;
-    endpoint_t source;
+    endpoint_t source = {0};
     char *bytes = (char *)udp->rx_claim.span.data;
     int capacity = (int)(udp->maximum_datagram_size + 1);
     int received, err;
