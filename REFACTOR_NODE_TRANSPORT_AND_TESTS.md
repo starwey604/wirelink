@@ -21,7 +21,7 @@
 - 零拷贝与 DMA/USB Bulk 64/512 字节 RX 槽对齐、以及按 schema `RX_FRAME_MAX` 校验超长帧的能力不退化。
 - 生成节点采用**显式基类成员**（`&server.node`），不引入隐式宏魔法。
 - UDP 适配器对外统一为 **`wl_udp_*`**（`<wirelink/udp.h>`），移除底层实现库名 `asio` 与重复的 C++ `PacketUdpAdapter` 包装，并保留底层系统错误码 `os_error` 供 SDK 使用。
-- 开发版本保持 0.0.99，生成契约保持 **`WIRELINK_CODEGEN_CONTRACT = 1`**，两仓同步迁移布局与签名（`wirelink`、`wlc`、`cmake/WirelinkWlc.cmake` 同步）。
+- Wirelink 与 WLC 从 1.0.0 起使用 SemVer；生成 C 要求主版本相同、次版本不低于所需值。
 
 ---
 
@@ -233,7 +233,7 @@ wl_udp_stats_t wl_udp_stats(const wl_udp_t *udp);
 ## 4. 两阶段执行清单与双仓切换
 
 ### Phase 1：核心骨架 + WLC + UDP + Host/Bindings + Examples + Benchmarks + 测试瘦身
-1. **Core**：新增 `include/wirelink/transport.h`、`include/wirelink/node.h`、`src/node.c`（同步加入 `zephyr/CMakeLists.txt` 的 `CONFIG_WIRELINK` 核心源列表，且不依赖 `packet_stream`）；保持 `WIRELINK_CODEGEN_CONTRACT` 为 `1`（同步 `cmake/WirelinkWlc.cmake`）。
+1. **Core**：新增 `include/wirelink/transport.h`、`include/wirelink/node.h`、`src/node.c`（同步加入 `zephyr/CMakeLists.txt` 的 `CONFIG_WIRELINK` 核心源列表，且不依赖 `packet_stream`）。
 2. **WLC (`wlc/`)**：重构 `node_codegen.rs` 与 `sdk_codegen/cpp.rs`（输出 `wl_node_t node;` 首成员、`rx_frame_max`、`stream_ops`、`bind*`）；同步更新 `wlc/tests/`。
 3. **UDP / Runtime / Bindings / Benchmarks**：
    - `adapters/asio_udp` 收敛为 `<wirelink/udp.h>`（`wl_udp_*`），实现 `wl_transport_t`，删除旧 `packet_udp.h` / `packet_udp.hpp`；

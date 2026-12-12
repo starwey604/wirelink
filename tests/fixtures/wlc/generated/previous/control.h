@@ -8,6 +8,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <wirelink/codec.h>
+#include <wirelink/version.h>
+
+#if WIRELINK_VERSION_MAJOR != 1 || WIRELINK_VERSION_MINOR < 0
+#error "Generated code requires Wirelink 1.x (minimum 1.0.0)"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -66,10 +71,6 @@ size_t arm_command_encoded_size(const arm_command_t *value);
 wl_codec_status_t arm_command_encode(const arm_command_t *value, uint8_t *out, size_t out_capacity, size_t *out_length);
 wl_codec_status_t arm_command_decode(const uint8_t *input, size_t input_length, arm_command_t *out);
 
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
 #ifdef __cplusplus
 }
 #endif

@@ -8,7 +8,7 @@ import weakref
 import pytest
 from calculator_sdk import (
     AddRequest, AsyncClient, Udp, CancelledError, ClosedError,
-    QueueFullError, RejectedError, RpcTimeoutError, binding_api,
+    QueueFullError, RejectedError, RpcTimeoutError,
 )
 from test_client import peer  # Reuse the independent C service fixture.
 
@@ -21,7 +21,6 @@ def run(coroutine):
 
 def test_async_values_concurrency_and_context(peer):
     async def exercise():
-        assert binding_api == 4
         async with AsyncClient.connect(Udp(peer=peer)) as client:
             assert client.is_open and client.local_port > 0
             for _ in range(25):

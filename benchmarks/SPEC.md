@@ -29,7 +29,7 @@ cases with the same spelling from becoming an apparent comparable result.
 All repetitions remain in normalized reports. Owner startup service counts are
 diagnostic; complete command/stop contracts are validated before normalization.
 
-Use a matching local WLC 0.14. Current node schemas cannot build an older
+Use a matching local WLC 1.x. Current node schemas cannot build an older
 profile-based release; use archived tools for its historical reports. The API pair includes two
 kernels, real RAM delivery, admission, steps and checked outcomes, and does not
 measure physical USB/serial or C++ Session timing. Sample submission alone is a

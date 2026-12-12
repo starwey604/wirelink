@@ -2,14 +2,15 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "device",
   "identity": {
     "algorithm": "fnv1a64-v1",
     "schema": "0x5a72c7fa9b968add",
-    "node": "0xda5a35de642899eb"
+    "node": "0x28d53e40939259bc"
   },
   "codec_formats": {
     "CONFIGURE_REQUEST_CODEC_FORMAT": "schema-v1",
@@ -81,8 +82,8 @@
   "artifacts": [
     {
       "path": "CMakeLists.txt",
-      "size": 4282,
-      "digest": "0x9a4b8549274f955d"
+      "size": 3588,
+      "digest": "0xed1aa0b79bbcbcb7"
     },
     {
       "path": "LICENSE",
@@ -91,13 +92,13 @@
     },
     {
       "path": "README.md",
-      "size": 7086,
-      "digest": "0xc5d1565809dce9c8"
+      "size": 6893,
+      "digest": "0x8dfe671f5601bb65"
     },
     {
       "path": "cmake/DeviceSdkConfig.cmake.in",
-      "size": 199,
-      "digest": "0x948906da5d77756c"
+      "size": 205,
+      "digest": "0x344e8aecd42aa8ff"
     },
     {
       "path": "generated/device.c",
@@ -106,13 +107,13 @@
     },
     {
       "path": "generated/device.h",
-      "size": 10260,
-      "digest": "0x1b19685a5fdc17e1"
+      "size": 10301,
+      "digest": "0xcb376e1c99a4f433"
     },
     {
       "path": "generated/device_manifest.json",
-      "size": 2437,
-      "digest": "0x187d64100234bc04"
+      "size": 2459,
+      "digest": "0xf8b9dba2301e23aa"
     },
     {
       "path": "include/device/client.hpp",
@@ -141,18 +142,18 @@
     },
     {
       "path": "pyproject.toml",
-      "size": 923,
-      "digest": "0xaea2ddf6f2b91474"
+      "size": 922,
+      "digest": "0xce16ef2a30abacdb"
     },
     {
       "path": "python/device_sdk/__init__.py",
-      "size": 16369,
-      "digest": "0xd4c5a4b0aed86c1e"
+      "size": 16245,
+      "digest": "0x47ff04193dd02983"
     },
     {
       "path": "python/device_sdk/_native.pyi",
-      "size": 1769,
-      "digest": "0xca6bf443933e6a82"
+      "size": 1730,
+      "digest": "0x0248fc16ebc4815e"
     },
     {
       "path": "python/device_sdk/_runtime.py",
@@ -186,8 +187,8 @@
     },
     {
       "path": "src/python.cpp",
-      "size": 13499,
-      "digest": "0x3673137a875d7124"
+      "size": 13424,
+      "digest": "0xfbe74165e4f5bc43"
     },
     {
       "path": "src/values.hpp",
@@ -196,8 +197,8 @@
     },
     {
       "path": "wlc-sdk-info.json",
-      "size": 199,
-      "digest": "0x36cfec8534f407e8"
+      "size": 178,
+      "digest": "0x532b41f241c315b9"
     },
     {
       "path": "wlc-sdk-name.txt",

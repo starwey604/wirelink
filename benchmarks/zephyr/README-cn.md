@@ -18,10 +18,10 @@ west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/framing -d build/framing-hw
 west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/rpc_validation -d build/codec-validation-hw -- \
-  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc-0.14
+  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc
 west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/mixed_traffic -d build/mixed-hw -- \
-  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc-0.14
+  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc
 ```
 
 codec_plan 要求 `CODEC_PLAN_CODEC_DIR` 中有另行生成的纯 `plan.c/.h`；保留 baseline 冻结产物，candidate 在新目录生成并登记 compiler。当前 public codec validation 不再使用私有 fingerprint seam，不能设置 `RPC_VALIDATION_OPTIMIZED_CODEC=1`。

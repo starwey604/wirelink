@@ -7,8 +7,17 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
-#include <wirelink/codec.h>
 #include <float.h>
+#include <wirelink/codec.h>
+#include <wirelink/node.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
+#include <wirelink/version.h>
+
+#if WIRELINK_VERSION_MAJOR != 1 || WIRELINK_VERSION_MINOR < 0
+#error "Generated code requires Wirelink 1.x (minimum 1.0.0)"
+#endif
 
 #if defined(__cplusplus)
 static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 && FLT_MIN_EXP == -125, "WLC float32 requires IEEE-754 binary32");
@@ -196,12 +205,6 @@ wl_codec_status_t peer_configure_response_encode(const peer_configure_response_t
 #define PEER_NUMBERS_MAX_ENCODED_SIZE UINT64_C(144)
 void peer_numbers_clear(peer_numbers_t *value);
 
-#include <wirelink/node.h>
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
-
 typedef struct device_peer_node device_peer_node_t;
 #define DEVICE_PEER_REQUEST_FRAME_MAX 0U
 #define DEVICE_PEER_REPLY_FRAME_MAX 228U
@@ -210,6 +213,7 @@ typedef struct device_peer_node device_peer_node_t;
 #define DEVICE_PEER_TX_FRAME_MAX 228U
 #define DEVICE_PEER_RX_WIRE_MAX 222U
 #define DEVICE_PEER_TX_WIRE_MAX 228U
+#define DEVICE_PEER_RX_UNIT_SIZE 223U
 /* Accept and drain the whole frame, or reject it without consuming bytes. */
 typedef wl_err_t (*device_peer_tx_write_fn)(device_peer_node_t *self, const uint8_t *data, size_t length);
 typedef struct {
@@ -223,8 +227,8 @@ struct device_peer_node {
     peer_configure_response_t configure;
     peer_info_response_t get_info;
   } reply;
-  uint8_t replies[WL_ENDPOINT_REPLIES][228];
-  uint8_t rx[2U][DEVICE_PEER_RX_WIRE_MAX + 1U];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[WL_ENDPOINT_REPLIES][228];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][DEVICE_PEER_RX_UNIT_SIZE];
   device_peer_tx_write_fn tx_write;
 };
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
@@ -232,6 +236,7 @@ wl_err_t device_peer_bind(device_peer_node_t *self, wl_transport_t *transport, c
 wl_err_t device_peer_bind_instance(device_peer_node_t *self, uint32_t instance, wl_transport_t *transport, const device_peer_handlers_t *handlers, void *user);
 wl_err_t device_peer_bind_sync(device_peer_node_t *self, device_peer_tx_write_fn tx_write, const device_peer_handlers_t *handlers, void *user);
 wl_err_t device_peer_bind_sync_instance(device_peer_node_t *self, uint32_t instance, device_peer_tx_write_fn tx_write, const device_peer_handlers_t *handlers, void *user);
+
 #ifdef __cplusplus
 }
 #endif

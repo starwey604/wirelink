@@ -1,22 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.21)
-project(CalculatorSdk VERSION 0.0.99 LANGUAGES C CXX)
+project(CalculatorSdk VERSION 1.0.0 LANGUAGES C CXX)
 include(CTest)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-find_package(Wirelink CONFIG REQUIRED COMPONENTS cpp_host)
+find_package(Wirelink 1.0.0 CONFIG REQUIRED COMPONENTS cpp_host)
 foreach(dependency cpp_host platform)
   if(NOT TARGET Wirelink::${dependency})
-    message(FATAL_ERROR "Install Wirelink with CPP_BINDINGS and PLATFORM enabled")
+    message(FATAL_ERROR "Install Wirelink with WIRELINK_BUILD_CPP_BINDINGS=ON")
   endif()
 endforeach()
 
-# Checked-in C artifacts make the source distribution independent of a WLC
-# checkout/compiler. Check the generated-code contract before
-# compiling any generated C.
-set(WIRELINK_WLC_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/generated/calculator_manifest.json")
-set(WIRELINK_WLC_EXPECTED_CONTRACT "${WIRELINK_WLC_CODEGEN_CONTRACT}")
-include("${Wirelink_DIR}/WirelinkWlcVerifyManifest.cmake")
+wirelink_wlc_verify_manifest("${CMAKE_CURRENT_SOURCE_DIR}/generated/calculator_manifest.json")
 
 add_library(calculator_client STATIC src/client.cpp src/endpoint.c generated/calculator.c)
 add_library(CalculatorSdk::client ALIAS calculator_client)
@@ -29,15 +24,6 @@ target_include_directories(calculator_client PUBLIC
   $<INSTALL_INTERFACE:include>
   PRIVATE generated)
 target_link_libraries(calculator_client PUBLIC Wirelink::cpp_host PRIVATE Wirelink::platform)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/wlc-sdk-build.json"
-  [=[{
-  "format": "wirelink-sdk-build-v3",
-  "namespace": "calculator",
-  "endpoint_contract": 1
-}
-]=])
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/wlc-sdk-build.json"
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/calculator COMPONENT development)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(calculator_client PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -51,7 +37,7 @@ configure_package_config_file(cmake/CalculatorSdkConfig.cmake.in
   "${CMAKE_CURRENT_BINARY_DIR}/CalculatorSdkConfig.cmake"
   INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CalculatorSdk)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/CalculatorSdkConfigVersion.cmake"
-  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/CalculatorSdkConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/CalculatorSdkConfigVersion.cmake"
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CalculatorSdk COMPONENT development)
@@ -78,8 +64,6 @@ if(CALCULATOR_BUILD_PYTHON)
   endif()
   install(TARGETS calculator_native LIBRARY DESTINATION calculator_sdk COMPONENT python
     RUNTIME DESTINATION calculator_sdk COMPONENT python)
-  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/wlc-sdk-build.json"
-    DESTINATION calculator_sdk COMPONENT python)
 endif()
 
 if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")

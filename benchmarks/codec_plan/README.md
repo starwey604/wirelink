@@ -10,9 +10,8 @@ encoded-byte oracle.
 ## Host comparison
 
 Freeze the old compiler and generate its artifacts **before** changing WLC.
-Generate the new artifacts separately; both iterations in this experiment use
-the same codegen contract because public interfaces, layouts and wire formats
-do not change.
+Generate the new artifacts separately. Compare builds against the same
+Wirelink release with unchanged public interfaces, layouts and wire formats.
 
 ```sh
 /path/to/old-wlc compile benchmarks/codec_plan/plan.wl --out-dir build/codec-old

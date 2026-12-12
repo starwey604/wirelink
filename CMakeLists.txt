@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.21)
-project(wirelink VERSION 0.0.99 LANGUAGES C)
+project(wirelink VERSION 1.0.0 LANGUAGES C)
 if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
 endif()
@@ -31,6 +31,7 @@ option(WIRELINK_BUILD_FUZZERS "Build instrumented current-contract libFuzzer tar
 
 set(WIRELINK_WLC_EXECUTABLE "" CACHE FILEPATH "Path to a matching host WLC (empty for auto-detection)")
 set(_wl_wlc "")
+unset(WIRELINK_WLC_VERSION CACHE)
 if(_wl_build_tests OR WIRELINK_BUILD_EXAMPLES OR WIRELINK_BUILD_BENCHMARKS OR WIRELINK_WLC_EXECUTABLE)
   _wirelink_wlc_find(_wl_wlc _wl_wlc_reason)
 endif()
@@ -344,7 +345,7 @@ if(_wl_build_tests AND _wl_wlc)
   wl_warnings(wirelink_rpc_lifecycle PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME wirelink_rpc_lifecycle COMMAND wirelink_rpc_lifecycle)
 
-  wirelink_wlc_generate_codec(TARGET usb_sample_control SCHEMA "${PROJECT_SOURCE_DIR}/tests/fixtures/wlc/current/control.wl")
+  wirelink_wlc_generate(TARGET usb_sample_control SCHEMA "${PROJECT_SOURCE_DIR}/tests/fixtures/wlc/current/control.wl")
   add_executable(wirelink_usb_application tests/core/usb_application.c samples/zephyr/usb_bulk/src/application.c)
   target_include_directories(wirelink_usb_application PRIVATE samples/zephyr/usb_bulk/src)
   target_link_libraries(wirelink_usb_application PRIVATE usb_sample_control Wirelink::endpoint)
@@ -427,7 +428,7 @@ if(WIRELINK_INSTALL)
     ${CMAKE_CURRENT_BINARY_DIR}/WirelinkConfig.cmake
     INSTALL_DESTINATION ${_endpoint_cmake})
   write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/WirelinkConfigVersion.cmake
-    VERSION ${PROJECT_VERSION} COMPATIBILITY ExactVersion)
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/WirelinkConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/WirelinkConfigVersion.cmake
     cmake/WirelinkWlc.cmake cmake/WirelinkWlcVerifyManifest.cmake DESTINATION ${_endpoint_cmake})
@@ -438,7 +439,7 @@ if(WIRELINK_INSTALL)
 endif()
 
 if(WIRELINK_BUILD_PACKET_TOOLS)
-  wirelink_wlc_generate_codec(TARGET wirelink_packet_tool_control
+  wirelink_wlc_generate(TARGET wirelink_packet_tool_control
     SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/wlc/current/control.wl")
   add_library(wirelink_packet_tool_io STATIC examples/common/packet_tool.c)
   target_include_directories(wirelink_packet_tool_io PUBLIC examples/common)

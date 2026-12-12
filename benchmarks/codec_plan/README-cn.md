@@ -5,8 +5,7 @@
 
 ## 主机对比
 
-在修改 WLC **之前**冻结旧编译器并生成其产物。新产物单独生成；本实验两侧使用同一 codegen 契约，
-因为公开接口、布局和线上格式都不变。
+在修改 WLC **之前**冻结旧编译器并生成其产物。新产物单独生成。两次构建使用同一版本的 Wirelink，保持公开接口、布局和线上格式不变。
 
 ```sh
 /path/to/old-wlc compile benchmarks/codec_plan/plan.wl --out-dir build/codec-old

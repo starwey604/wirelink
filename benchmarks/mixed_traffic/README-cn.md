@@ -1,6 +1,6 @@
 # 新内核 RPC 与应用遥测模型
 
-[English](README.md)。构建和采集命令见英文页，需要匹配的本地 WLC 0.14。
+[English](README.md)。构建和采集命令见英文页，需要匹配的本地 WLC 1.x。
 
 模型运行真实生成的双角色内核和 packet port，每组 2400 个确定性 tick；分别显式
 连接 native packet、COBS/CRC16 和 length16/NONE。Echo／Telemetry 业务 schema

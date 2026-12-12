@@ -2,9 +2,10 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "peer",
   "identity": {
     "algorithm": "fnv1a64-v1",
@@ -15,13 +16,35 @@
     "PEER_ADD_REQUEST_CODEC_FORMAT": "schema-v1",
     "PEER_ADD_RESPONSE_CODEC_FORMAT": "schema-v1"
   },
-  "bounded_fields": [
-  ],
+  "bounded_fields": [],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "peer.c", "size": 10259, "digest": "0x11a9d8161a8e60ae"},
-    {"path": "peer.h", "size": 3277, "digest": "0xf6b3791cd35c714d"}
+    {
+      "path": "peer.c",
+      "size": 12254,
+      "digest": "0x3bbfe22f29cb095a"
+    },
+    {
+      "path": "peer.h",
+      "size": 3465,
+      "digest": "0xb0086b9e1a39b7b2"
+    }
+  ],
+  "nodes": [
+    {
+      "name": "calculator_peer",
+      "framing": "native",
+      "handlers": "dynamic",
+      "timeout_ms": 500,
+      "rx_slots": 2,
+      "rx_unit_size": 25,
+      "request_frame_capacity": 0,
+      "reply_frame_capacity": 18,
+      "message_frame_capacity": 0,
+      "rx_frame_capacity": 24,
+      "tx_frame_capacity": 18,
+      "rx_wire_capacity": 24,
+      "tx_wire_capacity": 18
+    }
   ]
-,
-  "nodes": [{"name":"calculator_peer","framing":"native","handlers":"dynamic","timeout_ms":500,"rx_slots":2,"request_frame_capacity":0,"reply_frame_capacity":18,"message_frame_capacity":0,"rx_frame_capacity":24,"tx_frame_capacity":18,"rx_wire_capacity":24,"tx_wire_capacity":18}]
 }

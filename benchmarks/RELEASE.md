@@ -10,7 +10,7 @@ schema and compiler; do not reuse 0.13 generated output. No benchmark run
 authorizes publishing or pushing.
 
 1. Run correctness/package/compiler checks first. Set matching local
-   `WIRELINK_WLC_EXECUTABLE` (0.14) and
+   `WIRELINK_WLC_EXECUTABLE` (1.x) and
    `WIRELINK_GOOGLE_BENCHMARK_SOURCE_DIR` (1.9+).
 2. Run `python3 benchmarks/bench.py doctor --preset full`. Use one identified,
    quiet host, identical compiler/flags, power policy and affinity. Timing

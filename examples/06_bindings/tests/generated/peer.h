@@ -8,6 +8,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <wirelink/codec.h>
+#include <wirelink/node.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
+#include <wirelink/version.h>
+
+#if WIRELINK_VERSION_MAJOR != 1 || WIRELINK_VERSION_MINOR < 0
+#error "Generated code requires Wirelink 1.x (minimum 1.0.0)"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,12 +51,6 @@ void peer_add_response_clear(peer_add_response_t *value);
 size_t peer_add_response_encoded_size(const peer_add_response_t *value);
 wl_codec_status_t peer_add_response_encode(const peer_add_response_t *value, uint8_t *out, size_t out_capacity, size_t *out_length);
 
-#include <wirelink/node.h>
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
-
 typedef struct calculator_peer_node calculator_peer_node_t;
 #define CALCULATOR_PEER_REQUEST_FRAME_MAX 0U
 #define CALCULATOR_PEER_REPLY_FRAME_MAX 18U
@@ -56,6 +59,7 @@ typedef struct calculator_peer_node calculator_peer_node_t;
 #define CALCULATOR_PEER_TX_FRAME_MAX 18U
 #define CALCULATOR_PEER_RX_WIRE_MAX 24U
 #define CALCULATOR_PEER_TX_WIRE_MAX 18U
+#define CALCULATOR_PEER_RX_UNIT_SIZE 25U
 /* Accept and drain the whole frame, or reject it without consuming bytes. */
 typedef wl_err_t (*calculator_peer_tx_write_fn)(calculator_peer_node_t *self, const uint8_t *data, size_t length);
 typedef struct {
@@ -67,8 +71,8 @@ struct calculator_peer_node {
   union {
     peer_add_response_t add;
   } reply;
-  uint8_t replies[WL_ENDPOINT_REPLIES][18];
-  uint8_t rx[2U][CALCULATOR_PEER_RX_WIRE_MAX + 1U];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t replies[WL_ENDPOINT_REPLIES][20];
+  alignas(WL_NODE_BUFFER_ALIGN) uint8_t rx[2U][CALCULATOR_PEER_RX_UNIT_SIZE];
   calculator_peer_tx_write_fn tx_write;
 };
 /* Explicit instance IDs must be nonzero. Rebind only after close completes. */
@@ -76,6 +80,7 @@ wl_err_t calculator_peer_bind(calculator_peer_node_t *self, wl_transport_t *tran
 wl_err_t calculator_peer_bind_instance(calculator_peer_node_t *self, uint32_t instance, wl_transport_t *transport, const calculator_peer_handlers_t *handlers, void *user);
 wl_err_t calculator_peer_bind_sync(calculator_peer_node_t *self, calculator_peer_tx_write_fn tx_write, const calculator_peer_handlers_t *handlers, void *user);
 wl_err_t calculator_peer_bind_sync_instance(calculator_peer_node_t *self, uint32_t instance, calculator_peer_tx_write_fn tx_write, const calculator_peer_handlers_t *handlers, void *user);
+
 #ifdef __cplusplus
 }
 #endif

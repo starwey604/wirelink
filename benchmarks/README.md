@@ -26,7 +26,7 @@ artifacts on both sides.
 The six registered suites use three presets: `smoke` runs owner_pass,
 mixed_traffic and footprint; `quick` runs codec_plan and rpc_validation;
 `full` runs all six, including api. Code generation uses matching local
-WLC 0.14. Physical USB/serial tools are described under [host](host/README.md).
+WLC 1.x. Physical USB/serial tools are described under [host](host/README.md).
 
 ## Unified entry
 

@@ -65,7 +65,7 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
     如果你只需要消息的序列化与反序列化，不需要节点状态机：
 
     ```cmake
-    wirelink_wlc_generate_codec(
+    wirelink_wlc_generate(
       TARGET data_codec
       SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/data.wl"
     )
@@ -81,7 +81,9 @@ Wirelink 的模式编译器 **`wlc`**负责校验 `.wl` 协议文件，并生成
 
 ### CMake 如何选择 WLC 与自动发现依赖
 
-从 Wirelink 根目录配置时，CMake 先检查仓库内的 `wlc/target/{release,debug}`，再检查同级 WLC 仓库的 `../wlc/target/{release,debug}`，最后检查 `PATH`，选择生成契约为 `1` 的 WLC。若需固定编译器路径，可以显式指定；指定路径无效或契约不匹配时配置会直接报错：
+从 Wirelink 根目录配置时，CMake 先检查仓库内的 `wlc/target/{release,debug}`，再检查同级 WLC 仓库的 `../wlc/target/{release,debug}`，最后检查 `PATH`，通过 `wlc --version` 选择主版本与 Wirelink 相同的编译器。配置时检查 `wlc inspect` 的输出，生成后检查清单：`wirelink_major` 必须与 Wirelink 主版本一致，`wirelink_min_minor` 不得高于已安装的次版本。
+
+可显式指定编译器；路径无效或版本不兼容时配置会报错：
 
 ```sh
 cmake -S . -B build/host -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc

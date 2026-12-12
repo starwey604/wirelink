@@ -9,7 +9,7 @@ option(WIRELINK_CONSUMER_C_ONLY "Test core CMake and pkg-config consumers withou
 option(WIRELINK_CONSUMER_HOST "Test installed Executor, UDP and SDK support" OFF)
 set(WIRELINK_TEST_ASTRIAL_SOURCE_DIR "" CACHE PATH "Source for the installed Astrial backends")
 
-find_package(Wirelink CONFIG REQUIRED)
+find_package(Wirelink 1 CONFIG REQUIRED)
 if(CMAKE_CXX_COMPILER_LOADED)
   message(FATAL_ERROR "Finding the core package enabled C++")
 endif()

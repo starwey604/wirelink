@@ -6,8 +6,7 @@ sends telemetry. Each executable generates only its selected node, so it does no
 need to implement the other role's handlers. Native packet framing preserves UDP
 packet boundaries.
 
-The default native build includes both peers when CMake finds a WLC compiler
-with codegen contract 1.
+The default native build includes both peers when CMake finds a compatible WLC 1.x compiler.
 
 ```sh
 cmake -S . -B build/udp

@@ -1,7 +1,7 @@
 # Packet transport tools
 
 These tools build the current core and packet adapters. They require a local
-WLC compiler with codegen contract 1 and the Astrial serial and USB backends.
+WLC 1.x compiler and the Astrial serial and USB backends.
 Enabling packet tools builds both Wirelink adapters and the platform library.
 
 ```sh

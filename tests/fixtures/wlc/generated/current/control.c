@@ -151,13 +151,72 @@ static wl_codec_status_t wlc_scalar_shape_0_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_0_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_0_t temp;
+  wlc_scalar_shape_0_clear(&temp);
+  if (cursor != end && *cursor == 0x0dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v0, &bits, 4U);
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x15U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v1, &bits, 4U);
+    temp.h1 = true;
+  }
+  if (cursor != end && *cursor == 0x1dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v2, &bits, 4U);
+    temp.h2 = true;
+  }
+  if (cursor != end && *cursor == 0x25U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v3, &bits, 4U);
+    temp.h3 = true;
+  }
+  if (cursor != end && *cursor == 0x2dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v4, &bits, 4U);
+    temp.h4 = true;
+  }
+  if (cursor != end && *cursor == 0x30U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    const int32_t sv = wl_codec_unzz32((uint32_t)w);
+    temp.v5 = (joint_mode_t)sv;
+    temp.h5 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_0_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_0_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_0_t temp;
   wlc_scalar_shape_0_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -302,13 +361,40 @@ static wl_codec_status_t wlc_scalar_shape_1_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_1_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_1_t temp;
+  wlc_scalar_shape_1_clear(&temp);
+  if (cursor != end && *cursor == 0x08U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    temp.v0 = (uint32_t)w;
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x10U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    temp.v1 = (uint32_t)w;
+    temp.h1 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_1_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_1_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_1_t temp;
   wlc_scalar_shape_1_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -409,13 +495,41 @@ static wl_codec_status_t wlc_scalar_shape_2_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_2_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_2_t temp;
+  wlc_scalar_shape_2_clear(&temp);
+  if (cursor != end && *cursor == 0x08U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    temp.v0 = (uint32_t)w;
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x10U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    const int32_t sv = wl_codec_unzz32((uint32_t)w);
+    temp.v1 = (operation_status_t)sv;
+    temp.h1 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_2_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_2_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_2_t temp;
   wlc_scalar_shape_2_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -555,13 +669,54 @@ static wl_codec_status_t wlc_scalar_shape_3_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_3_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_3_t temp;
+  wlc_scalar_shape_3_clear(&temp);
+  if (cursor != end && *cursor == 0x0dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v0, &bits, 4U);
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x11U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 8U) return WL_CODEC_ERR_MALFORMED;
+    const uint64_t bits = wl_codec_get_le64(cursor);
+    cursor += 8U;
+    memcpy(&temp.v1, &bits, 8U);
+    temp.h1 = true;
+  }
+  if (cursor != end && *cursor == 0x1dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v2, &bits, 4U);
+    temp.h2 = true;
+  }
+  if (cursor != end && *cursor == 0x25U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v3, &bits, 4U);
+    temp.h3 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_3_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_3_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_3_t temp;
   wlc_scalar_shape_3_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -706,13 +861,46 @@ static wl_codec_status_t wlc_scalar_shape_4_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_4_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_4_t temp;
+  wlc_scalar_shape_4_clear(&temp);
+  if (cursor != end && *cursor == 0x0dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v0, &bits, 4U);
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x11U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 8U) return WL_CODEC_ERR_MALFORMED;
+    const uint64_t bits = wl_codec_get_le64(cursor);
+    cursor += 8U;
+    memcpy(&temp.v1, &bits, 8U);
+    temp.h1 = true;
+  }
+  if (cursor != end && *cursor == 0x1dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v2, &bits, 4U);
+    temp.h2 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_4_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_4_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_4_t temp;
   wlc_scalar_shape_4_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -827,13 +1015,40 @@ static wl_codec_status_t wlc_scalar_shape_5_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_5_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_5_t temp;
+  wlc_scalar_shape_5_clear(&temp);
+  if (cursor != end && *cursor == 0x0dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v0, &bits, 4U);
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x10U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    const int32_t sv = wl_codec_unzz32((uint32_t)w);
+    temp.v1 = (int32_t)sv;
+    temp.h1 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_5_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_5_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_5_t temp;
   wlc_scalar_shape_5_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);
@@ -976,13 +1191,66 @@ static wl_codec_status_t wlc_scalar_shape_6_encode(const void *value, uint8_t *o
   return WL_CODEC_OK;
 }
 
+static wl_codec_status_t wlc_scalar_shape_6_ordered(const uint8_t *cursor, const uint8_t *end, void *out) {
+  wlc_scalar_shape_6_t temp;
+  wlc_scalar_shape_6_clear(&temp);
+  if (cursor != end && *cursor == 0x0dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v0, &bits, 4U);
+    temp.h0 = true;
+  }
+  if (cursor != end && *cursor == 0x10U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    const int32_t sv = wl_codec_unzz32((uint32_t)w);
+    temp.v1 = (control_bulk_phase_t)sv;
+    temp.h1 = true;
+  }
+  if (cursor != end && *cursor == 0x18U) {
+    cursor += 1U;
+    uint64_t w = 0U;
+    wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+    if (s != WL_CODEC_OK) return s;
+    if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+    const int32_t sv = wl_codec_unzz32((uint32_t)w);
+    temp.v2 = (control_bulk_status_code_t)sv;
+    temp.h2 = true;
+  }
+  if (cursor != end && *cursor == 0x21U) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 8U) return WL_CODEC_ERR_MALFORMED;
+    const uint64_t bits = wl_codec_get_le64(cursor);
+    cursor += 8U;
+    memcpy(&temp.v3, &bits, 8U);
+    temp.h3 = true;
+  }
+  if (cursor != end && *cursor == 0x2dU) {
+    cursor += 1U;
+    if ((size_t)(end - cursor) < 4U) return WL_CODEC_ERR_MALFORMED;
+    const uint32_t bits = wl_codec_get_le32(cursor);
+    cursor += 4U;
+    memcpy(&temp.v4, &bits, 4U);
+    temp.h4 = true;
+  }
+  if (cursor != end) return WL_CODEC_ERR_MALFORMED;
+  memcpy(out, &temp, sizeof(temp));
+  return WL_CODEC_OK;
+}
+
 static wl_codec_status_t wlc_scalar_shape_6_decode(const uint8_t *input, size_t length, void *out) {
   if (out == NULL || (length != 0U && input == NULL)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length != 0U ? input + length : input;
+  if (cursor != end && wlc_scalar_shape_6_ordered(cursor, end, out) == WL_CODEC_OK) return WL_CODEC_OK;
   wlc_scalar_shape_6_t temp;
   wlc_scalar_shape_6_clear(&temp);
   uint8_t seen = 0U;
-  const uint8_t *cursor = input;
-  const uint8_t *end = length != 0U ? input + length : input;
   while (cursor < end) {
     uint64_t wide_key = 0U;
     wl_codec_status_t status = wl_codec_getv(&cursor, end, &wide_key);

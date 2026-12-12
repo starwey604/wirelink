@@ -11,10 +11,8 @@ from . import _native, _runtime
 from ._runtime import (Udp, WirelinkError, ClosedError, RpcTimeoutError, CancelledError,
     RejectedError, QueueFullError, TransportError, CodecError, InvalidArgumentError)
 
-__version__ = "0.0.99"
+__version__ = "1.0.0"
 core_version: str = _native.core_version
-codegen_contract: str = _native.codegen_contract
-binding_api: int = _native.binding_api
 
 
 @_dataclass(frozen=True, slots=True)
@@ -162,7 +160,7 @@ class AsyncClient(_runtime.AsyncConnection):
 __all__ = [
     "Client", "AsyncClient", "Udp", "WirelinkError", "ClosedError", "RpcTimeoutError", "CancelledError",
     "RejectedError", "QueueFullError", "TransportError", "CodecError", "InvalidArgumentError",
-    "core_version", "codegen_contract", "binding_api", "__version__",
+    "core_version", "__version__",
     "AddRequest",
     "AddResponse",
 ]

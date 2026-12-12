@@ -7,8 +7,13 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
-#include <wirelink/codec.h>
 #include <float.h>
+#include <wirelink/codec.h>
+#include <wirelink/version.h>
+
+#if WIRELINK_VERSION_MAJOR != 1 || WIRELINK_VERSION_MINOR < 0
+#error "Generated code requires Wirelink 1.x (minimum 1.0.0)"
+#endif
 
 #if defined(__cplusplus)
 static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 && FLT_MIN_EXP == -125, "WLC float32 requires IEEE-754 binary32");
@@ -263,10 +268,6 @@ size_t bulk_status_encoded_size(const bulk_status_t *value);
 wl_codec_status_t bulk_status_encode(const bulk_status_t *value, uint8_t *out, size_t out_capacity, size_t *out_length);
 wl_codec_status_t bulk_status_decode(const uint8_t *input, size_t input_length, bulk_status_t *out);
 
-#include <wirelink/version.h>
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
-#endif
 #ifdef __cplusplus
 }
 #endif

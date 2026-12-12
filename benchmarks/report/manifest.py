@@ -32,7 +32,7 @@ CMAKE_KEYS = frozenset({
     "CMAKE_BUILD_TYPE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER",
     "CMAKE_C_FLAGS", "CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS",
     "CMAKE_CXX_FLAGS_RELEASE", "CMAKE_INTERPROCEDURAL_OPTIMIZATION",
-    "WIRELINK_WLC_CODEGEN_CONTRACT_MAJOR", "WIRELINK_WLC_CODEGEN_CONTRACT_MINOR"})
+    "WIRELINK_WLC_VERSION"})
 
 
 def _cache_path(directory):
@@ -87,19 +87,6 @@ def revision(repo=None):
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
         return None
     return sha + ("-dirty" if tree.stdout.strip() else "")
-
-
-def wlc_version(repo=None):
-    """Generated-code contract from the core header, if available."""
-    header = ((REPO if repo is None else Path(repo))
-              / "include" / "wirelink" / "version.h")
-    try:
-        text = header.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    contract = re.search(r"^#define WIRELINK_CODEGEN_CONTRACT[ \t]+(\d+)U?$",
-                         text, re.M)
-    return f"contract {contract.group(1)}" if contract else None
 
 
 def cpu_identity():
@@ -161,7 +148,7 @@ def source_hash_reason(before, after):
     return None
 
 
-def environment(build_dir=None, sources=(), extra=None, repo=None):
+def environment(build_dir=None, sources=(), extra=None):
     """Assemble the SPEC environment object; missing pieces stay empty."""
     build = cmake_cache(build_dir) if build_dir else {}
     env = {
@@ -170,7 +157,7 @@ def environment(build_dir=None, sources=(), extra=None, repo=None):
                                         build.get("CMAKE_C_FLAGS_RELEASE")))).strip(),
         "cmake_options": cmake_options(build_dir) if build_dir else "",
         **cpu_identity(),
-        "wlc": wlc_version(repo) or "",
+        "wlc": build.get("WIRELINK_WLC_VERSION", ""),
     }
     if sources:
         env["benchmark_source_hash"] = source_hash(sources)
@@ -187,7 +174,7 @@ def manifest(*, suite, testbed, build_dir=None, sources=(), extra=None,
     return {"schema": MANIFEST_SCHEMA, "suite": suite, "testbed": testbed,
             "revision": revision(repo),
             "environment": environment(build_dir=build_dir, sources=sources,
-                                       extra=extra, repo=repo)}
+                                       extra=extra)}
 
 
 def write_manifest(path, document):

@@ -17,7 +17,7 @@ if(WIRELINK_CONSUMER_HOST)
 endif()
 # Keyword escaping is shared with WLC; no CMake-side copy of identifier rules.
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/switch.wl" "version 1; message Empty @id(1) {}\n")
-wirelink_wlc_generate_codec(TARGET keyword_codec SCHEMA "${CMAKE_CURRENT_BINARY_DIR}/switch.wl")
+wirelink_wlc_generate(TARGET keyword_codec SCHEMA "${CMAKE_CURRENT_BINARY_DIR}/switch.wl")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/keyword.c"
   "#include \"switch_.h\"\nint main(void) { empty_t value; empty_clear(&value); return 0; }\n")
 consumer(installed_keyword "${CMAKE_CURRENT_BINARY_DIR}/keyword.c" keyword_codec)

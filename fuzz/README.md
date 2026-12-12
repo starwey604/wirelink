@@ -1,6 +1,6 @@
 # Current-contract fuzz targets
 
-Use Clang with libFuzzer and matching local WLC 0.14:
+Use Clang with libFuzzer and matching local WLC 1.x:
 
 ```sh
 cmake -S . -B build/fuzz -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \

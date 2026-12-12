@@ -2,9 +2,10 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "control",
   "identity": {
     "algorithm": "fnv1a64-v1",
@@ -15,13 +16,19 @@
     "ARM_COMMAND_CODEC_FORMAT": "schema-v1",
     "JOINT_COMMAND_CODEC_FORMAT": "schema-v1"
   },
-  "bounded_fields": [
-  ],
+  "bounded_fields": [],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "control.c", "size": 12071, "digest": "0xd05b2f6c4cf97d5a"},
-    {"path": "control.h", "size": 2201, "digest": "0x83ac4adc3431acf1"}
-  ]
-,
+    {
+      "path": "control.c",
+      "size": 14085,
+      "digest": "0xa33540b585e68f7e"
+    },
+    {
+      "path": "control.h",
+      "size": 2243,
+      "digest": "0x3afe5a0790752393"
+    }
+  ],
   "nodes": []
 }

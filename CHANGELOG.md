@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.0.0
+
+- Adopt SemVer for Wirelink, WLC and generated C. Regenerate pre-1.0 sources and SDKs, then rebuild consumers. Use `wirelink_wlc_generate` for both codecs and nodes. See [compatibility](docs/README-en.md#compatibility).
+
 - Host `Executor::execute` and callable `Session::run` borrow synchronous work
   until it returns. Cross-thread sends and RPC admission share the bounded
   FIFO with `post()` without allocating command or cancellation storage.
@@ -42,16 +46,14 @@
 - Schema-v1 supports bounded repeated fields such as `repeated CanFrame frames<16>`.
   Generated C stores the count and elements inline; each active element uses the
   existing repeated-field wire encoding. Nodes and host SDKs accept these fields
-  when each element has a finite encoded bound. Existing generated C keeps
-  codegen contract 1; schemas using bounded repeated arrays need the updated codec runtime.
+  when each element has a finite encoded bound. Schemas using bounded repeated arrays need the updated codec runtime.
 
 - Add `length16_crc16` framing for streams and padded DMA/SPI blocks. Generated
   nodes provide sorted RX route/kind filters to transports at attach time.
 - Ordinary TX messages can use 1, 2 or 4 slots, replace the oldest unsent
   message, and yield to queued RPCs. The defaults remain one slot, backpressure
   and FIFO. WLC and CMake can constrain post-header payload size and route IDs
-  at generation time. Rebuild consumers against the extended structs; existing
-  generated C remains on codegen contract 1 and needs no regeneration.
+  at generation time. Rebuild consumers against the extended structs.
 
 - Session-enabled C++ clients wait for a negotiated lease in `Session::connect`
   and attempt a graceful disconnect on close. Set `connect_timeout_ms` to bound
@@ -82,7 +84,7 @@
   for a standalone device; composite devices can register the class themselves.
 - Nodes can supply aligned RX slots via `rx_unit_size`. CMake forwards
   `FRAMING`, `RX_SLOTS` and `RX_UNIT_ALIGN` to compilers supporting these
-  options. The generated-code contract remains 1.
+  options.
 - Astrial USB reuses compatible node storage or allocates aligned RX slots.
   Astrial serial owns a 4096-byte FIFO by default and pipelines writes unless
   a physical drain callback is supplied.
@@ -97,7 +99,7 @@
   copy fast-path `wl_codec_copy_bytes()`, relaxed single-writer stats, and
   reduced redundant checks in `wl_endpoint_step`/`wl_packet_port`).
 
-## 0.0.99
+## Pre-1.0 development
 
 - Astrial USB terminates host writes on exact USB packet boundaries with a
   zero-length packet. Zephyr USB Bulk queues the next OUT read before waking
@@ -126,7 +128,7 @@
 - Regenerate nodes and SDKs with matching WLC. Bind drivers with
   `<node>_bind`, bind whole-frame writers with `<node>_bind_sync`, and pass
   `&instance.node` to the shared `wl_node_*` API. Earlier generated layouts and
-  symbols require migration within development version 0.0.99 and contract 1.
+  symbols require migration.
 - Open UDP sockets with `wl_udp_open` from `<wirelink/udp.h>` and link
   `Wirelink::udp`. Node binding supplies both datagram size limits.
 - Keep node and driver storage alive until `wl_node_close` confirms quiescence,
@@ -135,8 +137,6 @@
 
 - Rename the C core and CMake target to endpoint, expose the wire helpers in
   `wirelink/wire.h`, and rename the Wirelink Zephyr adapters.
-- Use integer generated-code contract 1, independent of product versions.
-  Regenerate C and SDK artifacts for this contract.
 - Replace release pairing and wheel qualification with build, test, and SDK
   smoke workflows.
 
@@ -150,8 +150,8 @@
   explicit dynamic handlers and external asynchronous ports when needed.
 - Size node TX/RX storage by role; expose consumed-byte and TX-ready backpressure
   contracts, deferred simple-call timeouts and explicit-time extended RPC calls.
-- Qualify embeddable C/C++ packet-port layouts and use exact codegen contract
-  0.14. Regenerate all SDKs and migrate installed, host and Zephyr consumers.
+- Qualify embeddable C/C++ packet-port layouts.
+  Regenerate all SDKs and migrate installed, host and Zephyr consumers.
 
 ## 0.13.0
 
@@ -172,7 +172,7 @@
   per admitted call.
 - Packet ports with two RX units, token-validated completion and distinct
   source-consumed and physically-drained TX boundaries.
-- Profile-v2 generation with WLC codegen 0.13 and SDK binding API 3.
+- Profile-v2 generation with WLC 0.13.
 - Native/NONE, COBS/CRC16 and length16/NONE connectors; packet adapters for
   desktop and Zephyr integration.
 - C++ and Python UDP SDKs with owned results and deterministic shutdown.

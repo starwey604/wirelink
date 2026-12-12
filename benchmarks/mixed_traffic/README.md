@@ -11,7 +11,7 @@ There is no endpoint selector, ACK engine or generated retention service.
 
 ```sh
 cmake -S benchmarks/mixed_traffic -B build/mixed \
-  -DCMAKE_BUILD_TYPE=Release -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc-0.14
+  -DCMAKE_BUILD_TYPE=Release -DWIRELINK_WLC_EXECUTABLE=/path/to/wlc
 cmake --build build/mixed --parallel
 ctest --test-dir build/mixed --output-on-failure
 build/mixed/wirelink_mixed_traffic --report > after.jsonl

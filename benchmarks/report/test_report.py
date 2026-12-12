@@ -253,9 +253,11 @@ class Manifest(unittest.TestCase):
                 "CMAKE_C_FLAGS:STRING=-O2\n"
                 "CMAKE_BUILD_TYPE:STRING=Release\n"
                 "WIRELINK_BUILD_FRAMING_BENCHMARK:BOOL=ON\n"
+                "WIRELINK_WLC_VERSION:INTERNAL=wlc 1.0.0\n"
                 "WIRELINK_BUILD_FUZZERS:BOOL=OFF\n"
                 "NOT_INTERESTING:STRING=x\n")
             found = manifest.cmake_cache(subdir)
+            self.assertEqual(manifest.environment(build_dir=subdir)["wlc"], "wlc 1.0.0")
             self.assertEqual(found["CMAKE_C_COMPILER"], "/usr/bin/cc")
             self.assertEqual(found["CMAKE_BUILD_TYPE"], "Release")
             self.assertNotIn("NOT_INTERESTING", found)
@@ -267,9 +269,7 @@ class Manifest(unittest.TestCase):
         revision = manifest.revision()
         if revision is not None:
             self.assertRegex(revision, r"^[0-9a-f]{40}(-dirty)?$")
-        contract = manifest.wlc_version()
-        self.assertIsNotNone(contract)
-        self.assertRegex(contract, r"^contract \d+$")
+        self.assertEqual(manifest.environment()["wlc"], "")
 
     def test_cpu_identity_shape(self):
         identity = manifest.cpu_identity()

@@ -163,6 +163,52 @@ wl_codec_status_t peer_add_response_encode(const peer_add_response_t *value, uin
 
 
 #include <limits.h>
+static wl_codec_status_t peer_add_request_decode_local(const uint8_t *input, size_t length, peer_add_request_t *out) {
+  if (!out || (length && !input)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length ? input + length : input;
+  uint64_t seen[1] = {0};
+  while (cursor != end) {
+    uint64_t key;
+    wl_codec_status_t status = wl_codec_getv(&cursor, end, &key);
+    if (status != WL_CODEC_OK) return status;
+    uint64_t number = key >> 3U;
+    uint8_t wire = (uint8_t)(key & 7U);
+    if (!number || number > UINT16_MAX || (wire != 0U && wire != 1U && wire != 2U && wire != 5U)) return WL_CODEC_ERR_MALFORMED;
+    switch ((uint16_t)number) {
+    case 1U: {
+      if (wire != 0U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(1)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(1);
+      uint64_t w = 0U;
+      wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+      if (s != WL_CODEC_OK) return s;
+      if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+      const int32_t sv = wl_codec_unzz32((uint32_t)w);
+      out->left = (int32_t)sv;
+      break;
+    }
+    case 2U: {
+      if (wire != 0U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(2)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(2);
+      uint64_t w = 0U;
+      wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+      if (s != WL_CODEC_OK) return s;
+      if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+      const int32_t sv = wl_codec_unzz32((uint32_t)w);
+      out->right = (int32_t)sv;
+      break;
+    }
+    default:
+      status = wl_codec_skip(&cursor, end, wire);
+      if (status != WL_CODEC_OK) return status;
+      break;
+    }
+  }
+  if ((seen[0] & UINT64_C(3)) != UINT64_C(3)) return WL_CODEC_ERR_MISSING_REQUIRED_FIELD;
+  return WL_CODEC_OK;
+}
 static wl_err_t calculator_peer_route(wl_endpoint_t *core, const wl_wire_frame_t *frame) {
   calculator_peer_node_t *self = (calculator_peer_node_t *)core;
   (void)self;
@@ -177,7 +223,7 @@ static wl_err_t calculator_peer_route(wl_endpoint_t *core, const wl_wire_frame_t
     error = wl_endpoint_reply_claim(core, 21U, &metadata, &slot, &payload, &capacity);
     if (error != WL_OK) return error;
     peer_add_request_t request;
-    if (peer_add_request_decode(metadata.body, metadata.length, &request) != WL_CODEC_OK) {
+    if (peer_add_request_decode_local(metadata.body, metadata.length, &request) != WL_CODEC_OK) {
       wl_endpoint_reply_abort(core, slot); return WL_ERR_CORRUPT_PAYLOAD;
     }
     peer_add_response_clear(&self->reply.add);
@@ -196,6 +242,9 @@ static wl_err_t calculator_peer_sync_write(wl_node_t *node, const uint8_t *data,
   calculator_peer_node_t *self = (calculator_peer_node_t *)node;
   return self->tx_write(self, data, length);
 }
+static const wl_rx_route_t calculator_peer_rx_routes[] = {
+  {20U, 2U, 0U},
+};
 static wl_err_t calculator_peer_bind_impl(calculator_peer_node_t *self, uint32_t instance, wl_transport_t *transport, calculator_peer_tx_write_fn tx_write, const calculator_peer_handlers_t *handlers, void *user) {
   if (self == NULL) return WL_ERR_INVALID_ARG;
   if (transport == NULL && tx_write == NULL) return WL_ERR_INVALID_ARG;
@@ -208,9 +257,10 @@ static wl_err_t calculator_peer_bind_impl(calculator_peer_node_t *self, uint32_t
     .rx_storage = &self->rx[0][0], .rx_storage_size = sizeof(self->rx),
     .rx_frame_max = CALCULATOR_PEER_RX_FRAME_MAX, .tx_frame_max = CALCULATOR_PEER_TX_FRAME_MAX,
     .rx_wire_max = CALCULATOR_PEER_RX_WIRE_MAX, .tx_wire_max = CALCULATOR_PEER_TX_WIRE_MAX,
+    .rx_routes = calculator_peer_rx_routes, .rx_route_count = 1U,
     .storage = {
           .requests = NULL, .request_stride = 0U,
-          .replies = &self->replies[0][0], .reply_stride = 18U,
+          .replies = &self->replies[0][0], .reply_stride = 20U,
           .message = NULL, .message_capacity = 0U,
     }
   };

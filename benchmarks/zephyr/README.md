@@ -20,10 +20,10 @@ west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/framing -d build/framing-hw
 west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/rpc_validation -d build/codec-validation-hw -- \
-  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc-0.14
+  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc
 west build -b esp32s3_devkitc/esp32s3/procpu \
   /path/to/wirelink/benchmarks/zephyr/mixed_traffic -d build/mixed-hw -- \
-  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc-0.14
+  -DWIRELINK_WLC_EXECUTABLE=/absolute/path/to/matching-wlc
 ```
 
 `codec_plan` requires `CODEC_PLAN_CODEC_DIR` containing separately generated

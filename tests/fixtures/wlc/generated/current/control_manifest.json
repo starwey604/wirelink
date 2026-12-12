@@ -2,9 +2,10 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "control",
   "identity": {
     "algorithm": "fnv1a64-v1",
@@ -24,13 +25,27 @@
     "JOINT_COMMAND_CODEC_FORMAT": "schema-v1"
   },
   "bounded_fields": [
-    {"message": "BulkChunk", "message_id": 33, "field": "data", "field_number": 3, "kind": "bytes", "max_length": 4096}
+    {
+      "message": "BulkChunk",
+      "message_id": 33,
+      "field": "data",
+      "field_number": 3,
+      "kind": "bytes",
+      "max_length": 4096
+    }
   ],
   "artifact_digest_algorithm": "fnv1a64-domain-bytes-v1",
   "artifacts": [
-    {"path": "control.c", "size": 48949, "digest": "0x39e865ff394db459"},
-    {"path": "control.h", "size": 9774, "digest": "0x62a3ffa2dd6928a3"}
-  ]
-,
+    {
+      "path": "control.c",
+      "size": 58353,
+      "digest": "0xa251a408e546e9dc"
+    },
+    {
+      "path": "control.h",
+      "size": 9816,
+      "digest": "0x4615f4ec5fec84d3"
+    }
+  ],
   "nodes": []
 }

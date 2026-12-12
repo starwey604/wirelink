@@ -2,7 +2,9 @@
 
 [返回文档总览](README.md) · [传输层移植指南](porting-adapters.md) · 头文件对照：[`wire.h`](../include/wirelink/wire.h) · [`codec.h`](../include/wirelink/codec.h)
 
-Wirelink 的线协议分层清晰：**规范帧（Canonical Frame）**面向包边界直接解析；字节流传输（UART/串行总线）只需在规范帧外侧包裹一层轻量化连接器（`COBS+CRC16`、`Length16` 或 `Length16+CRC16`），内层帧头与 Payload 格式完全不变。
+Wirelink 1.x 保持本规范定义的线格式稳定。软件包版本不写入帧头；通信双方须选用兼容的消息定义、编码和分帧方式。
+
+**规范帧（Canonical Frame）**面向包边界直接解析；字节流传输（UART/串行总线）只需在规范帧外侧包裹一层轻量化连接器（`COBS+CRC16`、`Length16` 或 `Length16+CRC16`），内层帧头与 Payload 格式完全不变。
 
 ---
 

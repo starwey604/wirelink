@@ -2,14 +2,15 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "calculator",
   "identity": {
     "algorithm": "fnv1a64-v1",
     "schema": "0x96a3b1226f6423df",
-    "node": "0x7d8ebaa919092e4b"
+    "node": "0xbb0d478d0f1caed6"
   },
   "codec_formats": {
     "ADD_REQUEST_CODEC_FORMAT": "schema-v1",
@@ -20,8 +21,8 @@
   "artifacts": [
     {
       "path": "CMakeLists.txt",
-      "size": 4434,
-      "digest": "0x85059c5844be598d"
+      "size": 3728,
+      "digest": "0x69edaca5a9ac262d"
     },
     {
       "path": "LICENSE",
@@ -30,13 +31,13 @@
     },
     {
       "path": "README.md",
-      "size": 7126,
-      "digest": "0x1e8039535cb6c374"
+      "size": 6929,
+      "digest": "0xf79e9513a29763eb"
     },
     {
       "path": "cmake/CalculatorSdkConfig.cmake.in",
-      "size": 207,
-      "digest": "0xb7330881e2c091c4"
+      "size": 213,
+      "digest": "0x9f12f86ddc854407"
     },
     {
       "path": "generated/calculator.c",
@@ -45,13 +46,13 @@
     },
     {
       "path": "generated/calculator.h",
-      "size": 3585,
-      "digest": "0x9d275271e18ac35f"
+      "size": 3626,
+      "digest": "0x7675f87db1f8807b"
     },
     {
       "path": "generated/calculator_manifest.json",
-      "size": 1115,
-      "digest": "0x17364c02043be6c9"
+      "size": 1137,
+      "digest": "0xf57caf18f5f05414"
     },
     {
       "path": "include/calculator/client.hpp",
@@ -80,18 +81,18 @@
     },
     {
       "path": "pyproject.toml",
-      "size": 939,
-      "digest": "0x22a0165b23d01dfc"
+      "size": 938,
+      "digest": "0xb2b58ddd82eb3e2b"
     },
     {
       "path": "python/calculator_sdk/__init__.py",
-      "size": 6060,
-      "digest": "0xf8bdfa8e6392db77"
+      "size": 5936,
+      "digest": "0xd0f3172496268ad2"
     },
     {
       "path": "python/calculator_sdk/_native.pyi",
-      "size": 1240,
-      "digest": "0x9570440810710705"
+      "size": 1201,
+      "digest": "0x447f46a655573a99"
     },
     {
       "path": "python/calculator_sdk/_runtime.py",
@@ -125,8 +126,8 @@
     },
     {
       "path": "src/python.cpp",
-      "size": 5403,
-      "digest": "0x905190fae2f5227a"
+      "size": 5328,
+      "digest": "0x19842b4990c8964f"
     },
     {
       "path": "src/values.hpp",
@@ -135,8 +136,8 @@
     },
     {
       "path": "wlc-sdk-info.json",
-      "size": 211,
-      "digest": "0x6a08ddbd6f876412"
+      "size": 190,
+      "digest": "0xf8a2ec56252ce847"
     },
     {
       "path": "wlc-sdk-name.txt",

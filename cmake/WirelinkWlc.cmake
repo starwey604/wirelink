@@ -1,6 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 include_guard(GLOBAL)
-set(WIRELINK_WLC_CODEGEN_CONTRACT "1" CACHE INTERNAL "Generated-code contract" FORCE)
+include("${CMAKE_CURRENT_LIST_DIR}/WirelinkWlcVerifyManifest.cmake")
+
+# Capture Wirelink's version once. Callers of these functions may be unrelated
+# projects, including parents of an add_subdirectory(wirelink) build.
+function(_wirelink_wlc_capture_version)
+  foreach(part IN ITEMS MAJOR MINOR)
+    if(DEFINED Wirelink_VERSION_${part})
+      set(value "${Wirelink_VERSION_${part}}")
+    elseif(DEFINED ZEPHYR_BASE)
+      # Zephyr loads this module without running Wirelink's project() command.
+      file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../include/wirelink/version.h" line
+        REGEX "^#define WIRELINK_VERSION_${part} [0-9]+$")
+      string(REGEX MATCH "[0-9]+$" value "${line}")
+    else()
+      set(value "${PROJECT_VERSION_${part}}")
+    endif()
+    set(_WIRELINK_VERSION_${part} "${value}" CACHE INTERNAL "Wirelink version ${part}" FORCE)
+  endforeach()
+endfunction()
+_wirelink_wlc_capture_version()
 
 function(_wirelink_wlc_validate_executable executable out_valid out_reason)
   if(NOT EXISTS "${executable}" OR IS_DIRECTORY "${executable}")
@@ -10,25 +29,24 @@ function(_wirelink_wlc_validate_executable executable out_valid out_reason)
   endif()
 
   execute_process(
-    COMMAND "${executable}" codegen-contract
+    COMMAND "${executable}" --version
     RESULT_VARIABLE status
-    OUTPUT_VARIABLE contract
+    OUTPUT_VARIABLE version
     ERROR_VARIABLE error
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_STRIP_TRAILING_WHITESPACE
     TIMEOUT 10)
   if(NOT status STREQUAL "0")
     set(${out_valid} FALSE PARENT_SCOPE)
-    set(${out_reason} "could not query codegen-contract (exit ${status}): ${error}" PARENT_SCOPE)
-  elseif(NOT contract MATCHES "^[0-9]+$")
+    set(${out_reason} "could not query --version (exit ${status}): ${error}" PARENT_SCOPE)
+  elseif(NOT version MATCHES "^wlc ([0-9]+)[.][0-9]+[.][0-9]+$")
     set(${out_valid} FALSE PARENT_SCOPE)
-    set(${out_reason} "did not report an integer generated-code contract" PARENT_SCOPE)
-  elseif(NOT contract STREQUAL WIRELINK_WLC_CODEGEN_CONTRACT)
+    set(${out_reason} "invalid wlc --version output: ${version}" PARENT_SCOPE)
+  elseif(NOT CMAKE_MATCH_1 STREQUAL _WIRELINK_VERSION_MAJOR)
     set(${out_valid} FALSE PARENT_SCOPE)
-    set(${out_reason}
-      "provides generated-code contract ${contract}, expected ${WIRELINK_WLC_CODEGEN_CONTRACT}"
-      PARENT_SCOPE)
+    set(${out_reason} "found ${version}, expected wlc ${_WIRELINK_VERSION_MAJOR}.x" PARENT_SCOPE)
   else()
+    set(WIRELINK_WLC_VERSION "${version}" CACHE INTERNAL "Selected compiler for benchmark reports" FORCE)
     set(${out_valid} TRUE PARENT_SCOPE)
     set(${out_reason} "" PARENT_SCOPE)
   endif()
@@ -133,6 +151,7 @@ function(wirelink_wlc_generate)
   if(NOT status STREQUAL "0")
     message(FATAL_ERROR "WLC schema inspection failed: ${error}")
   endif()
+  _wirelink_wlc_check_requirements("${metadata}")
   string(JSON module GET "${metadata}" module)
   if(NOT module MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
     message(FATAL_ERROR "Invalid generated C module name: ${module}")
@@ -171,7 +190,8 @@ function(wirelink_wlc_generate)
   add_custom_command(OUTPUT ${generated}
     COMMAND ${command}
     COMMAND "${CMAKE_COMMAND}" "-DWIRELINK_WLC_MANIFEST=${manifest}"
-      "-DWIRELINK_WLC_EXPECTED_CONTRACT=${WIRELINK_WLC_CODEGEN_CONTRACT}"
+      "-D_WIRELINK_VERSION_MAJOR=${_WIRELINK_VERSION_MAJOR}"
+      "-D_WIRELINK_VERSION_MINOR=${_WIRELINK_VERSION_MINOR}"
       -P "${verifier}"
     DEPENDS ${depends} "${verifier}" VERBATIM COMMAND_EXPAND_LISTS)
   add_library(${WLC_TARGET} STATIC "${output}/${module}.c")
@@ -203,9 +223,6 @@ function(wirelink_wlc_generate)
   set_property(TARGET ${WLC_TARGET} PROPERTY WIRELINK_WLC_GENERATED_DIR "${output}")
   set_property(TARGET ${WLC_TARGET} PROPERTY WIRELINK_WLC_SCHEMA "${schema}")
   set_property(TARGET ${WLC_TARGET} PROPERTY WIRELINK_WLC_EXECUTABLE "${compiler}")
-endfunction()
-function(wirelink_wlc_generate_codec)
-  wirelink_wlc_generate(${ARGN})
 endfunction()
 
 # Attach generated C and, on the host, an optional transport to an existing target.

@@ -15,8 +15,8 @@
 #endif
 #include <wirelink/version.h>
 
-#if WIRELINK_CODEGEN_CONTRACT != 1
-#error "WLC requires generated-code contract 1"
+#if WIRELINK_VERSION_MAJOR != 1 || WIRELINK_VERSION_MINOR < 0
+#error "Generated code requires Wirelink 1.x (minimum 1.0.0)"
 #endif
 
 #if defined(__cplusplus)

@@ -19,7 +19,7 @@ Wirelink 的可选、可复现测量。它们都不是正确性门槛，依赖�
 
 六个套件分为三个预设：`smoke` 运行 owner_pass、mixed_traffic 与 footprint；
 `quick` 运行 codec_plan 与 rpc_validation；`full` 运行包括 api 的全部六项。
-代码生成使用匹配的本地 WLC 0.14。物理 USB/串口工具见 [host](host/README.md)。
+代码生成使用匹配的本地 WLC 1.x。物理 USB/串口工具见 [host](host/README.md)。
 
 ## 统一入口
 

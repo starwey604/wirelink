@@ -21,6 +21,12 @@
 
 ---
 
+## 兼容性
+
+- **源码**：从 1.0.0 起遵循 SemVer。`find_package(Wirelink 1.0.0 CONFIG REQUIRED)` 按 `SameMajorVersion` 接受不低于请求版本的 1.x 包。WLC 主版本须与 Wirelink 一致；`wlc inspect` 和生成清单中的 `wirelink_major`、`wirelink_min_minor` 分别指定所需主版本和最低次版本。生成头文件执行相同检查。仅当生成代码用到更新的 API 时才提高最低次版本。
+- **二进制**：优先静态嵌入。升级时一并重编应用、生成代码和 SDK；不保证跨次版本直接替换共享库的二进制 ABI 兼容性。
+- **通信**：1.x 保持[线协议](wire-format.md)稳定。两端仍需使用相容的 schema、编码与分帧方式。用 `wlc validate new.wl --previous old.wl` 检查 schema 演进。
+
 ## 二、常用构建与测试命令
 
 ### 1. 默认核心构建与基础测试（无需 WLC 或硬件）
@@ -33,13 +39,13 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure
 ```
 
-默认构建包含核心库、仓库自带的回环示例和主机测试。找到生成契约为 `1` 的 WLC 后，CMake 会加入生成节点的示例和测试，包括 RPC 生命周期与 USB 应用测试。在主机上原生构建时，UDP 教程的发布端、订阅端、客户端与服务端也会出现在命令行和 CLion 的构建目标中。
+默认构建包含核心库、仓库自带的回环示例和主机测试。找到主版本匹配的 WLC 后，CMake 会加入生成节点的示例和测试，包括 RPC 生命周期与 USB 应用测试。在主机上原生构建时，UDP 教程的发布端、订阅端、客户端与服务端也会出现在命令行和 CLion 的构建目标中。
 
 通过 `add_subdirectory` 集成纯 C 核心时，即使父项目开启了 `BUILD_TESTING`，也不会引入 Wirelink 的测试、测试专用平台库或 C++ 编译器。独立构建纯 C11 核心时，配置 `-DBUILD_TESTING=OFF -DWIRELINK_BUILD_EXAMPLES=OFF`。
 
 ### 2. 编译 Rust 编译器 `wlc` 并运行编译器测试
 
-`wlc/` 是独立 Cargo 项目。Wirelink 与 WLC 的开发版本为 `0.0.99`。生成 C 代码的兼容性由独立整数契约 `1` 决定，可用 `wlc codegen-contract` 查看。CI 使用 stable Rust。
+WLC 是独立 Cargo 项目。用 `wlc --version` 查看编译器版本。CI 使用 stable Rust。
 
 ```sh
 cargo fmt --manifest-path wlc/Cargo.toml --check

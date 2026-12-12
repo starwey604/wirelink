@@ -5,8 +5,7 @@ building, testing and extending the example; [README.md](README.md) is generated
 from WLC's SDK template. The Python distribution is `wirelink-calculator-sdk`,
 imported as `calculator_sdk`.
 
-Use WLC and Wirelink with codegen contract **1** and binding source API **4**.
-This example's package version is **0.0.99**.
+Use Wirelink 1.x to build this SDK. To regenerate version **1.0.0**, use WLC 1.0.0.
 Run shell commands from the Wirelink root. SDK authors need C11/C++20 compilers and
 CMake 3.21+; Python builds need Python 3.10+ with
 its development headers.
@@ -193,16 +192,15 @@ Rebuild matching WLC after modifying templates, then regenerate:
 
 ```sh
 /absolute/path/to/matching-wlc sdk examples/06_bindings/schema/calculator.wl \
-  --out-dir examples/06_bindings --name calculator --package-version 0.0.99 --overwrite
+  --out-dir examples/06_bindings --name calculator --package-version 1.0.0 --overwrite
 git diff -- examples/06_bindings
 ```
 
 The schema matches `examples/01_rpc`; without a `node` declaration, `wlc sdk`
 synthesizes a client from the top-level RPC. Files listed in `wlc-sdk-manifest.json`
 are generated; keep this GUIDE and business tests outside that inventory.
-CMake checks the codegen contract in the included manifest against the
-installed Wirelink package. `wlc-sdk-build.json` records endpoint contract 1
-in the `wirelink-sdk-build-v3` format.
+CMake checks the required Wirelink major and minimum minor in
+`generated/calculator_manifest.json` against the installed package.
 
 The [Device SDK](../07_device_sdk/README.md) exercises owned string/bytes, optional,
 enum, packed-array and nested-message values. This calculator uses UDP and only

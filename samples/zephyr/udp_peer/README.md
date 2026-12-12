@@ -20,7 +20,7 @@ west build -s /path/to/wirelink/samples/zephyr/udp_peer -b YOUR_OTHER_BOARD \
   -DEXTRA_CONF_FILE=client.conf
 ```
 
-Use matching WLC 0.14.0; override Kconfig peer/local addresses and ports explicitly.
+Use matching WLC 1.x; override Kconfig peer/local addresses and ports explicitly.
 `sim.conf` supplies a test random source only for simulation. Do not use it for
 product identities. The desktop client accepts explicit local/peer IPv4/ports and
 can be used while validating one board. Expected client output contains

@@ -2,9 +2,10 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "device",
   "identity": {
     "algorithm": "fnv1a64-v1",
@@ -86,8 +87,8 @@
     },
     {
       "path": "device.h",
-      "size": 10260,
-      "digest": "0x1b19685a5fdc17e1"
+      "size": 10301,
+      "digest": "0xcb376e1c99a4f433"
     }
   ],
   "nodes": [

@@ -2,9 +2,10 @@
   "format": "wirelink-codegen-manifest-v2",
   "compiler": {
     "name": "wlc",
-    "version": "0.0.99",
-    "codegen_contract": 1
+    "version": "1.0.0"
   },
+  "wirelink_major": 1,
+  "wirelink_min_minor": 0,
   "module": "calculator",
   "identity": {
     "algorithm": "fnv1a64-v1",
@@ -25,8 +26,8 @@
     },
     {
       "path": "calculator.h",
-      "size": 3585,
-      "digest": "0x9d275271e18ac35f"
+      "size": 3626,
+      "digest": "0x7675f87db1f8807b"
     }
   ],
   "nodes": [

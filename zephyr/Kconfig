@@ -4,7 +4,7 @@ config WIRELINK
 	bool "Enable the static Wirelink endpoint kernel"
 	default y
 	help
-	  Portable C11 packet ownership and bounded four-call/four-reply execution.
+	  Portable C11 packet ownership and bounded four-call/three-reply execution.
 	  Best-effort ordinary DATA only: no ARQ, ACK state, replay or deferred reply.
 	  Select one wire connector for each transport binding.
 if WIRELINK

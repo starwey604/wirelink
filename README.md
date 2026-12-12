@@ -15,6 +15,8 @@
 
 ## 三步打通你的第一个上下位机通信
 
+Wirelink 与 WLC **1.0.0** 遵循 SemVer。生成的 C 代码要求 Wirelink 1.x，最低为 1.0.0。详见[兼容性说明](docs/development.md#兼容性)。
+
 ### 第一步：在一份 `.wl` 中定义消息、RPC 与两端角色
 
 查看 [`examples/01_rpc/arm_control.wl`](examples/01_rpc/arm_control.wl)：

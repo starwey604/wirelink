@@ -125,37 +125,154 @@ wl_codec_status_t response_decode(const uint8_t *input, size_t input_length, res
   return status;
 }
 
-static const wl_codec_field_t event_fields[] = {
-  { .number = 1U, .kind = WL_CODEC_KIND_INLINE_BYTES, .cardinality = WL_CODEC_CARD_REQUIRED, .wire_type = 2U, .scalar_size = 0U, .is_signed = 0U, .key_len = 1U, .key = { 0x0aU, 0x00U, 0x00U }, .has_default = 0U, .presence_offset = 0U, .offset = (uint16_t)offsetof(event_t, data), .count_offset = (uint16_t)(offsetof(event_t, data.data) - offsetof(event_t, data)), .capacity_offset = 0U, .max_length = 9U, .element_stride = 0U, .default_bits = UINT64_C(0), .string_default = NULL, .child = NULL },
-};
-static const wl_codec_desc_t event_desc = {
-  .fields = event_fields,
-  .field_count = 1U,
-  .struct_size = sizeof(event_t),
-  .presence_bytes = 0U,
-  .min_number = 1U,
-  .max_number = 1U,
-  .lookup = WL_CODEC_LOOKUP_LINEAR,
-  .has_repeated = 0U,
-  .dense_map = NULL,
-  .clear = NULL,
-  .measure = NULL,
-  .encode = NULL,
-  .decode = NULL
-};
-
-void event_clear(event_t *value) { wl_codec_clear(&event_desc, value); }
-size_t event_encoded_size(const event_t *value) { size_t size = 0U; return wl_codec_measure(&event_desc, value, &size) == WL_CODEC_OK ? size : SIZE_MAX; }
-wl_codec_status_t event_encode(const event_t *value, uint8_t *out, size_t out_capacity, size_t *out_length) { return wl_codec_encode(&event_desc, value, out, out_capacity, out_length); }
-wl_codec_status_t event_decode(const uint8_t *input, size_t input_length, event_t *out) { if (out == NULL) return WL_CODEC_ERR_INVALID_VALUE; event_t scratch; return wl_codec_decode(&event_desc, input, input_length, out, &scratch); }
-
+void event_clear(event_t *v) {
+  if (!v) return;
+  v->data.length = 0U;
+}
+static wl_codec_status_t event_measure_fields(const event_t *v, size_t *size) {
+  if (!v) return WL_CODEC_ERR_INVALID_VALUE;
+  uint32_t n = 0U;
+  if (v->data.length > 9U) return WL_CODEC_ERR_INVALID_VALUE;
+  n += 1U + wl_codec_vsize(v->data.length) + (uint32_t)v->data.length;
+#if SIZE_MAX < UINT32_MAX
+  if (n > SIZE_MAX) return WL_CODEC_ERR_OVERFLOW;
+#endif
+  *size = (size_t)n;
+  return WL_CODEC_OK;
+}
+size_t event_encoded_size(const event_t *v) {
+  size_t n;
+  return event_measure_fields(v, &n) == WL_CODEC_OK ? n : SIZE_MAX;
+}
+wl_codec_status_t event_encode(const event_t *v, uint8_t *out, size_t capacity, size_t *length) {
+  size_t n;
+  wl_codec_status_t status = event_measure_fields(v, &n);
+  if (status != WL_CODEC_OK) return status;
+  if (!out || !length) return WL_CODEC_ERR_INVALID_VALUE;
+  if (capacity < n) return WL_CODEC_ERR_CAPACITY;
+  uint8_t *cursor = out;
+  *cursor++ = 0x0aU;
+  cursor = wl_codec_putv(cursor, v->data.length);
+  wl_codec_copy_bytes(cursor, v->data.data, v->data.length);
+  cursor += v->data.length;
+  *length = (size_t)(cursor - out);
+  return WL_CODEC_OK;
+}
+static wl_codec_status_t event_decode_local(const uint8_t *input, size_t length, event_t *out) {
+  if (!out || (length && !input)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length ? input + length : input;
+  uint64_t seen[1] = {0};
+  while (cursor != end) {
+    uint64_t key;
+    wl_codec_status_t status = wl_codec_getv(&cursor, end, &key);
+    if (status != WL_CODEC_OK) return status;
+    uint64_t number = key >> 3U;
+    uint8_t wire = (uint8_t)(key & 7U);
+    if (!number || number > UINT16_MAX || (wire != 0U && wire != 1U && wire != 2U && wire != 5U)) return WL_CODEC_ERR_MALFORMED;
+    switch ((uint16_t)number) {
+    case 1U: {
+      if (wire != 2U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(1)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(1);
+      uint64_t n;
+      wl_codec_status_t st = wl_codec_getv(&cursor, end, &n);
+      if (st != WL_CODEC_OK) return st;
+      if (n > 9U) return WL_CODEC_ERR_INVALID_VALUE;
+      if (n > (size_t)(end - cursor)) return WL_CODEC_ERR_MALFORMED;
+      wl_codec_copy_bytes(out->data.data, cursor, (size_t)n);
+      out->data.length = (size_t)n;
+      cursor += (size_t)n;
+      break;
+    }
+    default:
+      status = wl_codec_skip(&cursor, end, wire);
+      if (status != WL_CODEC_OK) return status;
+      break;
+    }
+  }
+  if ((seen[0] & UINT64_C(1)) != UINT64_C(1)) return WL_CODEC_ERR_MISSING_REQUIRED_FIELD;
+  return WL_CODEC_OK;
+}
+wl_codec_status_t event_decode(const uint8_t *input, size_t length, event_t *out) {
+  if (!out) return WL_CODEC_ERR_INVALID_VALUE;
+  event_t tmp;
+  wl_codec_status_t status = event_decode_local(input, length, &tmp);
+  if (status != WL_CODEC_OK) return status;
+  out->data.length = tmp.data.length;
+  memcpy(out->data.data, tmp.data.data, tmp.data.length);
+  return WL_CODEC_OK;
+}
 
 #include <limits.h>
-#ifdef WL_CODEC_HAS_LOCAL_DECODE
-#define WLC_NODE_DECODE(m, ...) wl_codec_decode_local(&m##_desc, __VA_ARGS__)
-#else
-#define WLC_NODE_DECODE(m, ...) m##_decode(__VA_ARGS__)
-#endif
+static wl_codec_status_t request_decode_local(const uint8_t *input, size_t length, request_t *out) {
+  if (!out || (length && !input)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length ? input + length : input;
+  uint64_t seen[1] = {0};
+  while (cursor != end) {
+    uint64_t key;
+    wl_codec_status_t status = wl_codec_getv(&cursor, end, &key);
+    if (status != WL_CODEC_OK) return status;
+    uint64_t number = key >> 3U;
+    uint8_t wire = (uint8_t)(key & 7U);
+    if (!number || number > UINT16_MAX || (wire != 0U && wire != 1U && wire != 2U && wire != 5U)) return WL_CODEC_ERR_MALFORMED;
+    switch ((uint16_t)number) {
+    case 1U: {
+      if (wire != 0U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(1)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(1);
+      uint64_t w = 0U;
+      wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+      if (s != WL_CODEC_OK) return s;
+      if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+      const int32_t sv = wl_codec_unzz32((uint32_t)w);
+      out->input = (int32_t)sv;
+      break;
+    }
+    default:
+      status = wl_codec_skip(&cursor, end, wire);
+      if (status != WL_CODEC_OK) return status;
+      break;
+    }
+  }
+  if ((seen[0] & UINT64_C(1)) != UINT64_C(1)) return WL_CODEC_ERR_MISSING_REQUIRED_FIELD;
+  return WL_CODEC_OK;
+}
+static wl_codec_status_t response_decode_local(const uint8_t *input, size_t length, response_t *out) {
+  if (!out || (length && !input)) return WL_CODEC_ERR_INVALID_VALUE;
+  const uint8_t *cursor = input;
+  const uint8_t *end = length ? input + length : input;
+  uint64_t seen[1] = {0};
+  while (cursor != end) {
+    uint64_t key;
+    wl_codec_status_t status = wl_codec_getv(&cursor, end, &key);
+    if (status != WL_CODEC_OK) return status;
+    uint64_t number = key >> 3U;
+    uint8_t wire = (uint8_t)(key & 7U);
+    if (!number || number > UINT16_MAX || (wire != 0U && wire != 1U && wire != 2U && wire != 5U)) return WL_CODEC_ERR_MALFORMED;
+    switch ((uint16_t)number) {
+    case 1U: {
+      if (wire != 0U) return WL_CODEC_ERR_WIRE_TYPE;
+      if (seen[0] & UINT64_C(1)) return WL_CODEC_ERR_DUPLICATE_FIELD;
+      seen[0] |= UINT64_C(1);
+      uint64_t w = 0U;
+      wl_codec_status_t s = wl_codec_getv(&cursor, end, &w);
+      if (s != WL_CODEC_OK) return s;
+      if (w > UINT32_MAX) return WL_CODEC_ERR_OVERFLOW;
+      const int32_t sv = wl_codec_unzz32((uint32_t)w);
+      out->output = (int32_t)sv;
+      break;
+    }
+    default:
+      status = wl_codec_skip(&cursor, end, wire);
+      if (status != WL_CODEC_OK) return status;
+      break;
+    }
+  }
+  if ((seen[0] & UINT64_C(1)) != UINT64_C(1)) return WL_CODEC_ERR_MISSING_REQUIRED_FIELD;
+  return WL_CODEC_OK;
+}
 wl_err_t demo_send_event(demo_node_t *self, const event_t *message) {
   if (self == NULL || message == NULL) return WL_ERR_INVALID_ARG;
   uint8_t *frame; size_t capacity;
@@ -171,7 +288,7 @@ static void demo_complete_execute(wl_endpoint_t *core, const wl_endpoint_call_t 
   response_t response;
   const response_t *view = NULL;
   if (result.outcome == WL_RPC_SUCCESS) {
-    if (response_decode(body, length, &response) == WL_CODEC_OK) view = &response;
+    if (response_decode_local(body, length, &response) == WL_CODEC_OK) view = &response;
     else result = (wl_rpc_result_t){WL_RPC_LOCAL_ERROR, WL_ERR_CORRUPT_PAYLOAD};
   }
   ((demo_execute_cb_t)call->callback)((demo_node_t *)core, result, view);
@@ -181,7 +298,7 @@ static void demo_complete_execute_ex(wl_endpoint_t *core, const wl_endpoint_call
   response_t response;
   const response_t *view = NULL;
   if (result.outcome == WL_RPC_SUCCESS) {
-    if (response_decode(body, length, &response) == WL_CODEC_OK) view = &response;
+    if (response_decode_local(body, length, &response) == WL_CODEC_OK) view = &response;
     else result = (wl_rpc_result_t){WL_RPC_LOCAL_ERROR, WL_ERR_CORRUPT_PAYLOAD};
   }
   ((demo_execute_ex_cb_t)call->callback)(call->user, result, view);
@@ -218,7 +335,7 @@ static wl_err_t demo_route(wl_endpoint_t *core, const wl_wire_frame_t *frame) {
     error = wl_endpoint_reply_claim(core, 41U, &metadata, &slot, &payload, &capacity);
     if (error != WL_OK) return error;
     request_t request;
-    if (request_decode(metadata.body, metadata.length, &request) != WL_CODEC_OK) {
+    if (request_decode_local(metadata.body, metadata.length, &request) != WL_CODEC_OK) {
       wl_endpoint_reply_abort(core, slot); return WL_ERR_CORRUPT_PAYLOAD;
     }
     response_clear(&self->reply.execute);
@@ -233,7 +350,7 @@ static wl_err_t demo_route(wl_endpoint_t *core, const wl_wire_frame_t *frame) {
   case 42U: {
     if (frame->kind != WL_WIRE_MSG) return WL_ERR_CORRUPT_PAYLOAD;
     event_t message;
-    if (WLC_NODE_DECODE(event, frame->payload, frame->length, &message) != WL_CODEC_OK) return WL_ERR_CORRUPT_PAYLOAD;
+    if (event_decode_local(frame->payload, frame->length, &message) != WL_CODEC_OK) return WL_ERR_CORRUPT_PAYLOAD;
     if (self->handlers.on_event != NULL) self->handlers.on_event(self->node.user, &message);
     return WL_OK;
   }
@@ -244,6 +361,11 @@ static wl_err_t demo_sync_write(wl_node_t *node, const uint8_t *data, size_t len
   demo_node_t *self = (demo_node_t *)node;
   return self->tx_write(self, data, length);
 }
+static const wl_rx_route_t demo_rx_routes[] = {
+  {40U, 2U, 0U},
+  {41U, 12U, 0U},
+  {42U, 1U, 0U},
+};
 static wl_err_t demo_bind_impl(demo_node_t *self, uint32_t instance, wl_transport_t *transport, demo_tx_write_fn tx_write, const demo_handlers_t *handlers, void *user) {
   if (self == NULL) return WL_ERR_INVALID_ARG;
   if (transport == NULL && tx_write == NULL) return WL_ERR_INVALID_ARG;
@@ -256,9 +378,10 @@ static wl_err_t demo_bind_impl(demo_node_t *self, uint32_t instance, wl_transpor
     .rx_storage = &self->rx[0][0], .rx_storage_size = sizeof(self->rx),
     .rx_frame_max = DEMO_RX_FRAME_MAX, .tx_frame_max = DEMO_TX_FRAME_MAX,
     .rx_wire_max = DEMO_RX_WIRE_MAX, .tx_wire_max = DEMO_TX_WIRE_MAX,
+    .rx_routes = demo_rx_routes, .rx_route_count = 3U,
     .storage = {
-          .requests = &self->requests[0][0], .request_stride = 18U,
-          .replies = &self->replies[0][0], .reply_stride = 18U,
+          .requests = &self->requests[0][0], .request_stride = 20U,
+          .replies = &self->replies[0][0], .reply_stride = 20U,
           .message = self->message, .message_capacity = 15U,
     }
   };
